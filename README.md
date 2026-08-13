@@ -1,0 +1,105 @@
+# MuseRadio
+
+MuseRadio 是一个面向自然语言音乐需求的多模态个性化电台。它把 LLM 限定在意图理解层，把可解释、可评测的算法用于语义召回、个性化排序、反馈学习和播放序列规划。
+
+当前仓库已经实现第一轮可运行垂直切片：
+
+```text
+自然语言 → 结构化 MusicIntent → 向量召回 → 个性化排序
+        → 能量曲线序列规划 → Like/Skip/Complete → 画像更新 → 动态重排
+```
+
+完整阶段规划、验收标准和风险控制见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
+
+## 已实现
+
+- 中文/英文规则意图解析 fallback，支持情绪、流派、乐器、场景、避开项和能量曲线。
+- 可替换的 `EmbeddingEncoder`、`VectorStore`、`IntentParser` 与 `MusicProvider` 端口。
+- 零依赖哈希编码器用于快速开发；真实 Hugging Face CLAP 音频/文本编码器用于模型实验。
+- 语义、长期画像、Session 画像和质量融合排序。
+- 能量曲线、歌曲过渡、艺人重复和避开项约束的序列规划。
+- Like、Skip、Complete、Listen 反馈通过 EMA 更新长期与短期画像。
+- FastAPI 建台与反馈 API、CLI、样例 Catalog。
+- Recall@K、MRR、nDCG、Coverage、Intra-list Diversity 指标。
+- CLAP 离线 embedding 脚本及单元/API 测试。
+
+样例 Catalog 只有元数据和虚拟音频路径，用于验证业务闭环，不包含音乐文件，也不代表真实 CLAP 效果。
+
+## 环境
+
+已在本机创建 Conda 环境 `museradio`（Python 3.11）。以后可这样激活：
+
+```powershell
+& 'C:\workspace\personal\anaconda3\Scripts\activate.ps1'
+conda activate museradio
+```
+
+如果 PowerShell 执行策略阻止 `activate.ps1`，无需修改系统策略，直接运行环境内程序：
+
+```powershell
+& 'C:\Users\zyj\.conda\envs\museradio\python.exe' -m pytest -q
+```
+
+在其他机器复现：
+
+```powershell
+conda env create -f environment.yml
+conda activate museradio
+```
+
+## 快速运行
+
+CLI：
+
+```powershell
+museradio "今晚写论文，想听安静的钢琴和轻电子，后面慢慢有精神" --length 6 --like-first
+```
+
+API：
+
+```powershell
+& 'C:\Users\zyj\.conda\envs\museradio\Scripts\uvicorn.exe' `
+  museradio.api:app --reload `
+  --reload-dir 'C:\workspace\personal\MuseRadio'
+```
+
+这条命令可从任意目录运行。默认 Catalog 根据项目代码位置解析，不依赖当前工作目录；`--reload-dir` 也确保只监视项目，而不是启动命令时所在的目录。
+
+打开 `http://127.0.0.1:8000/docs` 查看交互式接口文档。
+
+主要接口：
+
+- `POST /v1/radio`：创建电台 Session。
+- `POST /v1/sessions/{session_id}/feedback`：提交反馈并返回重排队列。
+- `GET /health`：健康检查。
+
+两个请求中的 `length` 都表示返回队列包含多少首歌：创建电台时是初始队列长度；提交反馈时是重排后的后续队列长度。默认 8 首，允许 1–50 首。
+
+## 使用真实 CLAP
+
+默认 `MUSERADIO_ENCODER=hashing`，仅用于不下载模型也能调通全链路。真实数据必须使用同一个 CLAP 模型分别生成音频和文本向量，不能与哈希向量混用。
+
+准备具有合法分析权限的音频和 Catalog 后：
+
+```powershell
+$env:MUSERADIO_ENCODER = 'clap'
+$env:MUSERADIO_CATALOG = 'C:\workspace\personal\MuseRadio\data\catalog_with_embeddings.json'
+uvicorn museradio.api:app
+```
+
+首次实例化会从 Hugging Face 下载 `laion/clap-htsat-unfused` 权重。CPU 可运行但批处理较慢；有 CUDA 时自动使用 GPU。
+
+离线批量写出 CLAP 音频向量：
+
+```powershell
+python offline/build_clap_embeddings.py data/catalog.json data/catalog_with_embeddings.json
+```
+
+## 测试
+
+```powershell
+pytest -q
+ruff check .
+```
+
+当前实现是 V0，而不是最终产品。下一步应导入 FMA-small 的合法子集并完成真实 CLAP 检索基线与 Recall@K/MRR 报告，再接 Qdrant 和前端；不应先做 AI DJ 或复杂播放器。

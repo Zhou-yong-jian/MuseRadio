@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from museradio.domain import FeedbackEvent, FeedbackKind
+from museradio.evaluation import ndcg_at_k, recall_at_k, reciprocal_rank
+from museradio.intent import RuleBasedIntentParser
+from museradio.provider import LocalMusicProvider
+from museradio.service import MuseRadioService
+from museradio.vector import HashingTextEncoder
+
+ROOT = Path(__file__).parents[1]
+
+
+class IntentTests(unittest.TestCase):
+    def test_parses_chinese_constraints_and_curve(self) -> None:
+        intent = RuleBasedIntentParser().parse(
+            "今晚写论文，想听安静的钢琴或轻电子，不能太催眠，后面慢慢有精神"
+        )
+        self.assertIn("calm", intent.moods)
+        self.assertIn("focused", intent.moods)
+        self.assertIn("electronic", intent.genres)
+        self.assertIn("piano", intent.instruments)
+        self.assertIn("sleepy", intent.avoid)
+        self.assertGreater(intent.energy_end, intent.energy_start)
+        self.assertEqual(intent.scene, "study")
+
+
+class RadioTests(unittest.TestCase):
+    def setUp(self) -> None:
+        provider = LocalMusicProvider.from_json(ROOT / "data/sample_catalog.json")
+        self.service = MuseRadioService(provider)
+
+    def test_mismatched_embedding_space_is_rebuilt(self) -> None:
+        track = self.service.provider.get_track("t01")
+        assert track is not None
+        track.embedding = [1.0, 0.0]
+        track.embedding_space = "foreign-model"
+        rebuilt = MuseRadioService(self.service.provider, encoder=HashingTextEncoder(32))
+        rebuilt_track = rebuilt.provider.get_track("t01")
+        assert rebuilt_track is not None
+        self.assertEqual(rebuilt_track.embedding_space, "hashing-v1-32")
+        self.assertEqual(len(rebuilt_track.embedding or []), 32)
+
+    def test_end_to_end_radio_and_feedback(self) -> None:
+        result = self.service.create_radio(
+            "u1", "安静专注的钢琴电子音乐，后面慢慢有精神，不要太吵", length=6
+        )
+        self.assertEqual(len(result.queue), 6)
+        energies = [item.track.energy for item in result.queue]
+        self.assertLess(energies[0], energies[-1])
+        first_id = result.queue[0].track.track_id
+
+        updated = self.service.submit_feedback(
+            result.session.session_id, FeedbackEvent(first_id, FeedbackKind.LIKE), length=6
+        )
+        self.assertNotIn(first_id, [item.track.track_id for item in updated.queue])
+        self.assertIsNotNone(self.service.users["u1"].long_term)
+        self.assertIsNotNone(result.session.session_profile)
+
+    def test_skip_is_negative_update(self) -> None:
+        result = self.service.create_radio("u2", "有力量的摇滚", length=3)
+        first = result.queue[0].track
+        self.service.submit_feedback(
+            result.session.session_id, FeedbackEvent(first.track_id, FeedbackKind.SKIP), length=3
+        )
+        profile = result.session.session_profile
+        self.assertIsNotNone(profile)
+        similarity = sum(a * b for a, b in zip(profile or [], first.embedding or []))
+        self.assertLess(similarity, 0)
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_ranking_metrics(self) -> None:
+        ranked = ["a", "b", "c", "d"]
+        relevant = {"b", "d"}
+        self.assertEqual(recall_at_k(ranked, relevant, 2), 0.5)
+        self.assertEqual(reciprocal_rank(ranked, relevant), 0.5)
+        self.assertGreater(ndcg_at_k(ranked, relevant, 4), 0.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

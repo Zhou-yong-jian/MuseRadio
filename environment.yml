@@ -1,0 +1,9 @@
+name: museradio
+channels:
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - -e .[api,dev,clap]
+
