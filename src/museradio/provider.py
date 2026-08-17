@@ -27,9 +27,17 @@ class LocalMusicProvider(MusicProvider):
 
     @classmethod
     def from_json(cls, path: str | Path) -> LocalMusicProvider:
+        path = Path(path).resolve()
         allowed = {field.name for field in fields(Track)}
-        rows = json.loads(Path(path).read_text(encoding="utf-8"))
-        return cls([Track(**{key: value for key, value in row.items() if key in allowed}) for row in rows])
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        tracks: list[Track] = []
+        for row in rows:
+            values = {key: value for key, value in row.items() if key in allowed}
+            audio_path = values.get("audio_path")
+            if audio_path and not Path(audio_path).is_absolute():
+                values["audio_path"] = str((path.parent / audio_path).resolve())
+            tracks.append(Track(**values))
+        return cls(tracks)
 
     def all_tracks(self) -> list[Track]:
         return list(self._tracks.values())
@@ -48,4 +56,3 @@ class LocalMusicProvider(MusicProvider):
     def playable_uri(self, track_id: str) -> str | None:
         track = self.get_track(track_id)
         return track.audio_path if track else None
-

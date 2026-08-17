@@ -103,3 +103,15 @@ ruff check .
 ```
 
 当前实现是 V0，而不是最终产品。下一步应导入 FMA-small 的合法子集并完成真实 CLAP 检索基线与 Recall@K/MRR 报告，再接 Qdrant 和前端；不应先做 AI DJ 或复杂播放器。
+
+## FMA-small 数据导入
+
+下载并解压官方 `fma_small.zip` 与 `fma_metadata.zip` 到 `datasets/fma/` 后运行：
+
+```powershell
+python offline/import_fma.py `
+  --root datasets/fma `
+  --output datasets/fma/museradio_catalog.json
+```
+
+导入器会流式解析 FMA 的多级 CSV 表头，只选择 `small` 子集，检查每首 MP3 是否存在，映射流派、标签和许可证，并默认排除缺失许可证的条目。生成的音频路径相对 Catalog 保存，换目录后仍可加载。`datasets/` 整体被 Git 忽略。

@@ -16,6 +16,7 @@ data/**/*.wav
 data/**/*.flac
 models/
 checkpoints/
+datasets/
 *.pt
 *.pth
 *.safetensors
