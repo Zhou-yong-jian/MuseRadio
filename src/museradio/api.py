@@ -62,7 +62,13 @@ def create_app(catalog_path: str | Path | None = None):
     configured_catalog = os.getenv("MUSERADIO_CATALOG")
     path = Path(catalog_path or configured_catalog or DEFAULT_CATALOG).expanduser().resolve()
     encoder_name = os.getenv("MUSERADIO_ENCODER", "hashing").lower()
-    encoder = TransformersClapEncoder() if encoder_name == "clap" else None
+    clap_offline = os.getenv("MUSERADIO_CLAP_OFFLINE", "0").lower() in {"1", "true", "yes"}
+    clap_device = os.getenv("MUSERADIO_CLAP_DEVICE", "auto").lower()
+    encoder = (
+        TransformersClapEncoder(device=clap_device, local_files_only=clap_offline)
+        if encoder_name == "clap"
+        else None
+    )
     service = MuseRadioService(LocalMusicProvider.from_json(path), encoder=encoder)
     app = FastAPI(title="MuseRadio API", version="0.1.0")
 

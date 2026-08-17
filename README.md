@@ -84,6 +84,8 @@ API：
 ```powershell
 $env:MUSERADIO_ENCODER = 'clap'
 $env:MUSERADIO_CATALOG = 'C:\workspace\personal\MuseRadio\data\catalog_with_embeddings.json'
+$env:MUSERADIO_CLAP_DEVICE = 'cpu'
+$env:MUSERADIO_CLAP_OFFLINE = '1'
 uvicorn museradio.api:app
 ```
 
@@ -92,8 +94,26 @@ uvicorn museradio.api:app
 离线批量写出 CLAP 音频向量：
 
 ```powershell
-python offline/build_clap_embeddings.py data/catalog.json data/catalog_with_embeddings.json
+python offline/build_clap_embeddings.py `
+  datasets/fma/museradio_catalog.json `
+  datasets/fma/clap_balanced_20.json `
+  --limit 20 --balanced-by-genre --batch-size 2 --device cpu
 ```
+
+首次运行会下载模型；下载完成后可追加 `--offline`，只使用本地缓存。每首成功结果会立即写入 `.jsonl` checkpoint，同一命令重跑会断点续传。失败歌曲写入单独的 failure log，不会中断整个任务。
+
+对生成的真实 CLAP Catalog 进行多查询检索：
+
+```powershell
+python offline/search_clap.py `
+  datasets/fma/clap_balanced_20.json `
+  "calm electronic music for studying" `
+  "energetic rock with distorted electric guitars" `
+  "relaxing acoustic folk guitar" `
+  --top-k 5 --device cpu --offline
+```
+
+20 首真实音频的首轮运行记录见 [CLAP smoke report](evaluation/clap_smoke/README.md)。该结果只证明 Audio/Text 端到端链路有效，不代表正式检索指标。
 
 ## 测试
 

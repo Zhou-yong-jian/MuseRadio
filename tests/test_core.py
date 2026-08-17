@@ -26,6 +26,12 @@ class IntentTests(unittest.TestCase):
         self.assertGreater(intent.energy_end, intent.energy_start)
         self.assertEqual(intent.scene, "study")
 
+    def test_parses_relaxing_as_calm(self) -> None:
+        intent = RuleBasedIntentParser().parse("放松的原声民谣吉他音乐")
+        self.assertIn("calm", intent.moods)
+        self.assertIn("folk", intent.genres)
+        self.assertIn("guitar", intent.instruments)
+
 
 class RadioTests(unittest.TestCase):
     def setUp(self) -> None:

@@ -7,7 +7,7 @@ from .domain import MusicIntent
 
 LEXICON: dict[str, dict[str, tuple[str, ...]]] = {
     "moods": {
-        "calm": ("安静", "平静", "舒缓", "calm", "quiet", "relax"),
+        "calm": ("安静", "平静", "舒缓", "放松", "calm", "quiet", "relax"),
         "focused": ("专注", "学习", "写代码", "论文", "focused", "study", "coding"),
         "dreamy": ("梦幻", "朦胧", "dreamy", "ethereal"),
         "uplifting": ("振奋", "有力量", "有精神", "uplifting", "powerful"),
