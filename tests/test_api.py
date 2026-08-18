@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 
 from fastapi.testclient import TestClient
@@ -41,3 +42,33 @@ def test_default_catalog_does_not_depend_on_working_directory(tmp_path) -> None:
         os.chdir(previous)
     assert response.status_code == 200
     assert len(response.json()["queue"]) == 2
+
+
+def test_audio_endpoint_serves_local_file_with_cors(tmp_path) -> None:
+    audio_path = tmp_path / "sample.mp3"
+    audio_path.write_bytes(b"ID3-test-audio")
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(
+        json.dumps(
+            [
+                {
+                    "track_id": "playable",
+                    "title": "Playable",
+                    "artist": "MuseRadio",
+                    "duration_seconds": 30,
+                    "audio_path": "sample.mp3",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with TestClient(create_app(catalog_path)) as isolated_client:
+        response = isolated_client.get(
+            "/v1/tracks/playable/audio",
+            headers={"Origin": "http://localhost:3000"},
+        )
+
+    assert response.status_code == 200
+    assert response.content == b"ID3-test-audio"
+    assert response.headers["content-type"] == "audio/mpeg"
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"

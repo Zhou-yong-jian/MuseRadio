@@ -15,6 +15,8 @@ DEFAULT_CATALOG = PROJECT_ROOT / "data" / "sample_catalog.json"
 def create_app(catalog_path: str | Path | None = None):
     try:
         from fastapi import FastAPI, HTTPException
+        from fastapi.middleware.cors import CORSMiddleware
+        from fastapi.responses import FileResponse
         from pydantic import BaseModel, Field
     except ImportError as error:
         raise RuntimeError("Install MuseRadio with the 'api' extra to run FastAPI") from error
@@ -105,10 +107,46 @@ def create_app(catalog_path: str | Path | None = None):
                 close()
 
     app = FastAPI(title="MuseRadio API", version="0.1.0", lifespan=lifespan)
+    cors_origins = [
+        origin.strip()
+        for origin in os.getenv(
+            "MUSERADIO_CORS_ORIGINS",
+            "http://localhost:3000,http://127.0.0.1:3000",
+        ).split(",")
+        if origin.strip()
+    ]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+        expose_headers=["Accept-Ranges", "Content-Length", "Content-Range"],
+    )
 
     @app.get("/health", summary="服务健康检查")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get(
+        "/v1/tracks/{track_id}/audio",
+        summary="播放本地曲目音频",
+        description="以支持浏览器 Range 请求的文件响应返回当前 Catalog 中的本地音频。",
+    )
+    def track_audio(track_id: str):
+        playable_uri = service.provider.playable_uri(track_id)
+        if not playable_uri:
+            raise HTTPException(status_code=404, detail=f"unknown track: {track_id}")
+        audio_path = Path(playable_uri)
+        if not audio_path.is_file():
+            raise HTTPException(status_code=404, detail=f"audio file unavailable: {track_id}")
+        media_types = {
+            ".mp3": "audio/mpeg",
+            ".wav": "audio/wav",
+            ".flac": "audio/flac",
+            ".ogg": "audio/ogg",
+            ".m4a": "audio/mp4",
+        }
+        return FileResponse(audio_path, media_type=media_types.get(audio_path.suffix.lower()))
 
     @app.post(
         "/v1/radio",

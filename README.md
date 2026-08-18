@@ -161,6 +161,32 @@ uvicorn museradio.api:app
 当集合点数与 Catalog 一致时直接复用持久化索引，避免每次启动都重写全部向量。
 需要强制刷新相同集合时将其设为 `0`。
 
+## Web 播放器
+
+播放器位于 `web/`，支持自然语言建台、真实 FMA 音频播放、进度拖动、自动下一首、
+Like、Skip，以及反馈后的动态重排。
+
+先按上面的 CLAP + Qdrant 环境变量启动 API：
+
+```powershell
+& 'C:\Users\zyj\.conda\envs\museradio\Scripts\uvicorn.exe' `
+  museradio.api:app --host 127.0.0.1 --port 8000
+```
+
+另开一个 PowerShell 窗口启动前端：
+
+```powershell
+cd C:\workspace\personal\MuseRadio\web
+corepack enable
+corepack prepare pnpm@11.19.0 --activate
+pnpm install
+pnpm dev
+```
+
+打开 `http://localhost:3000`。后端音频接口支持浏览器 Range 请求；默认只允许
+`localhost:3000` 和 `127.0.0.1:3000` 跨域访问。需要其他本地来源时，可用逗号分隔设置
+`MUSERADIO_CORS_ORIGINS`。
+
 ## 测试
 
 ```powershell
@@ -168,8 +194,9 @@ pytest -q
 ruff check .
 ```
 
-当前已经完成 V0，并跑通 V1 的 7,989 首真实 CLAP 基线和 Qdrant 持久化检索。
-下一步是补充人工相关性评测并完成简单播放器；不应先做 AI DJ 或复杂播放器。
+当前已经完成 V0、V1 的 7,989 首真实 CLAP/Qdrant 工程闭环，以及 V2 的简单 Web
+播放器。下一步是持久化用户、Session 与反馈数据，再补充人工相关性评测；不应先做
+AI DJ 或复杂播放器。
 
 ## FMA-small 数据导入
 

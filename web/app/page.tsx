@@ -1,0 +1,313 @@
+"use client";
+/* eslint-disable jsx-a11y/media-has-caption -- catalog music has no speech captions */
+
+import type { CSSProperties, FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+type Track = {
+  track_id: string;
+  title: string;
+  artist: string;
+  duration_seconds: number;
+  genres: string[];
+  tags: string[];
+};
+
+type RankedTrack = {
+  track: Track;
+  score: number;
+  score_components: { semantic: number };
+};
+
+type MusicIntent = {
+  moods: string[];
+  genres: string[];
+  instruments: string[];
+  scene: string | null;
+  energy_start: number;
+  energy_end: number;
+};
+
+type RadioResponse = {
+  session_id: string;
+  intent: MusicIntent;
+  queue: RankedTrack[];
+};
+
+const quickPrompts = [
+  "安静专注的轻电子",
+  "放松的原声民谣吉他",
+  "有力量的摇滚，逐渐升温",
+];
+
+function apiBase(): string {
+  if (typeof window === "undefined") return "http://127.0.0.1:8000";
+  const host = window.location.hostname === "localhost" ? "127.0.0.1" : window.location.hostname;
+  return `http://${host}:8000`;
+}
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${Math.floor(seconds % 60).toString().padStart(2, "0")}`;
+}
+
+function hueFor(trackId: string): number {
+  return [...trackId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360;
+}
+
+export default function Home() {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const resumeAfterFeedback = useRef(false);
+  const [query, setQuery] = useState(
+    "今晚写代码，想听安静专注的电子音乐，后面慢慢有精神",
+  );
+  const [userId] = useState(() => {
+    if (typeof window === "undefined") return "web-listener";
+    const stored = window.localStorage.getItem("museradio-user-id");
+    if (stored) return stored;
+    const created = `web-${crypto.randomUUID().slice(0, 12)}`;
+    window.localStorage.setItem("museradio-user-id", created);
+    return created;
+  });
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [intent, setIntent] = useState<MusicIntent | null>(null);
+  const [queue, setQueue] = useState<RankedTrack[]>([]);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [isConnected, setIsConnected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const current = queue[0] ?? null;
+  const currentTrackId = current?.track.track_id;
+  const audioUrl = current
+    ? `${apiBase()}/v1/tracks/${encodeURIComponent(current.track.track_id)}/audio`
+    : undefined;
+  const intentTags = useMemo(() => {
+    if (!intent) return [];
+    return [...intent.moods, ...intent.genres, ...intent.instruments, ...(intent.scene ? [intent.scene] : [])];
+  }, [intent]);
+
+  useEffect(() => {
+    fetch(`${apiBase()}/health`)
+      .then((response) => setIsConnected(response.ok))
+      .catch(() => setIsConnected(false));
+  }, []);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !currentTrackId) return;
+    audio.load();
+    if (resumeAfterFeedback.current) {
+      resumeAfterFeedback.current = false;
+      audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+    }
+  }, [currentTrackId]);
+
+  function installQueue(nextQueue: RankedTrack[], keepPlaying: boolean) {
+    resumeAfterFeedback.current = keepPlaying;
+    setElapsed(0);
+    setDuration(nextQueue[0]?.track.duration_seconds ?? 0);
+    setIsPlaying(false);
+    setQueue(nextQueue);
+  }
+
+  async function requestRadio(event?: FormEvent) {
+    event?.preventDefault();
+    if (!query.trim()) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(`${apiBase()}/v1/radio`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: userId, query: query.trim(), length: 8 }),
+      });
+      if (!response.ok) throw new Error(`建台失败（${response.status}）`);
+      const result = (await response.json()) as RadioResponse;
+      setSessionId(result.session_id);
+      setIntent(result.intent);
+      installQueue(result.queue, false);
+      setIsConnected(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法连接 MuseRadio API");
+      setIsConnected(false);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function submitFeedback(kind: "like" | "skip" | "complete", keepPlaying = false) {
+    if (!sessionId || !current || isUpdating) return;
+    setIsUpdating(true);
+    setError(null);
+    audioRef.current?.pause();
+    try {
+      const response = await fetch(`${apiBase()}/v1/sessions/${sessionId}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          track_id: current.track.track_id,
+          kind,
+          listened_seconds: elapsed,
+          length: 8,
+        }),
+      });
+      if (!response.ok) throw new Error(`反馈失败（${response.status}）`);
+      const result = (await response.json()) as RadioResponse;
+      setIntent(result.intent);
+      installQueue(result.queue, keepPlaying);
+    } catch (reason) {
+      resumeAfterFeedback.current = false;
+      setError(reason instanceof Error ? reason.message : "反馈提交失败");
+    } finally {
+      setIsUpdating(false);
+    }
+  }
+
+  async function togglePlayback() {
+    const audio = audioRef.current;
+    if (!audio || !current) return;
+    if (audio.paused) {
+      try {
+        await audio.play();
+        setIsPlaying(true);
+      } catch {
+        setError("浏览器没有开始播放，请再次点击播放按钮。");
+      }
+    } else {
+      audio.pause();
+      setIsPlaying(false);
+    }
+  }
+
+  function seek(value: number) {
+    if (!audioRef.current) return;
+    audioRef.current.currentTime = value;
+    setElapsed(value);
+  }
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <a className="brand" href="#top" aria-label="MuseRadio 首页">
+          <span className="brand-mark">M</span>
+          <span>MuseRadio</span>
+        </a>
+        <div className="status-pill" title={isConnected ? "API 已连接" : "等待 API 连接"}>
+          <span className={`status-dot ${isConnected ? "connected" : ""}`} />
+          {isConnected ? "CLAP + Qdrant online" : "API offline"}
+        </div>
+      </header>
+
+      <section className="hero" id="top">
+        <p className="eyebrow">AI MUSIC STATION · 7,989 TRACKS</p>
+        <h1>说出此刻的心情，<br />让音乐自然发生。</h1>
+        <p className="lede">从一句话开始，MuseRadio 理解场景、情绪与能量走势，并根据你的每次播放反馈调整接下来的声音。</p>
+        <form className="prompt-card" onSubmit={requestRadio}>
+          <label htmlFor="radio-prompt">你现在想听什么？</label>
+          <textarea
+            id="radio-prompt"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            disabled={isLoading}
+          />
+          <div className="prompt-actions">
+            <div className="quick-tags" aria-label="快捷音乐需求">
+              {quickPrompts.map((prompt) => (
+                <button key={prompt} type="button" onClick={() => setQuery(prompt)}>{prompt}</button>
+              ))}
+            </div>
+            <button className="generate" type="submit" disabled={isLoading || !query.trim()}>
+              {isLoading ? "正在理解并检索…" : "生成电台"}<span>↗</span>
+            </button>
+          </div>
+        </form>
+        {error && <p className="error-message" role="alert">{error}</p>}
+        {intentTags.length > 0 && (
+          <div className="intent-row" aria-label="已解析音乐意图">
+            <span>意图</span>{intentTags.map((tag) => <em key={tag}>{tag}</em>)}
+            <small>{Math.round((intent?.energy_start ?? 0) * 100)} → {Math.round((intent?.energy_end ?? 0) * 100)} 能量</small>
+          </div>
+        )}
+      </section>
+
+      <section className={`player-grid ${current ? "has-radio" : ""}`} aria-label="音乐播放器">
+        <article className="now-playing">
+          <div
+            className="cover-art"
+            aria-hidden="true"
+            style={{ "--hue": hueFor(current?.track.track_id ?? "museradio") } as CSSProperties}
+          >
+            <div className="orb orb-one" /><div className="orb orb-two" />
+            <span>{current ? "LIVE\nSIGNAL" : "READY\nTO TUNE"}</span>
+          </div>
+          <div className="track-copy">
+            <p className="eyebrow">{current ? "NOW PLAYING · 01" : "YOUR STATION"}</p>
+            <h2>{current?.track.title ?? "等待你的第一条电台"}</h2>
+            <p className="artist">
+              {current
+                ? `${current.track.artist} · ${current.track.genres.join(" / ") || "Independent"}`
+                : "在上方描述此刻需要的声音，真实 CLAP 检索结果会出现在这里。"}
+            </p>
+
+            <audio
+              ref={audioRef}
+              src={audioUrl}
+              preload="metadata"
+              onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
+              onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
+              onPause={() => setIsPlaying(false)}
+              onPlay={() => setIsPlaying(true)}
+              onEnded={() => void submitFeedback("complete", true)}
+              onError={() => current && setError(`无法播放 ${current.track.title} 的音频文件。`)}
+            />
+            <input
+              className="progress"
+              type="range"
+              min="0"
+              max={Math.max(duration, 1)}
+              step="0.1"
+              value={Math.min(elapsed, Math.max(duration, 1))}
+              onChange={(event) => seek(Number(event.target.value))}
+              disabled={!current}
+              aria-label="播放进度"
+              style={{ "--progress": `${duration ? (elapsed / duration) * 100 : 0}%` } as CSSProperties}
+            />
+            <div className="time-row"><span>{formatTime(elapsed)}</span><span>{formatTime(duration || current?.track.duration_seconds || 0)}</span></div>
+            <div className="transport">
+              <button className="ghost skip" type="button" aria-label="跳过并重排" disabled={!current || isUpdating} onClick={() => void submitFeedback("skip", true)}>×</button>
+              <button className="play" type="button" aria-label={isPlaying ? "暂停" : "播放"} disabled={!current} onClick={() => void togglePlayback()}>{isPlaying ? "Ⅱ" : "▶"}</button>
+              <button className="ghost like" type="button" aria-label="喜欢并重排" disabled={!current || isUpdating} onClick={() => void submitFeedback("like", true)}>♡</button>
+            </div>
+            {current && <p className="semantic-score">semantic match {Math.round(current.score_components.semantic * 100)}%</p>}
+          </div>
+        </article>
+
+        <aside className="queue-panel">
+          <div className="section-heading">
+            <div><p className="eyebrow">UP NEXT</p><h2>接下来</h2></div>
+            <span>{queue.length} tracks</span>
+          </div>
+          <div className="queue-list">
+            {queue.length > 1 ? queue.slice(1).map((item, index) => (
+              <div className="queue-item" key={item.track.track_id}>
+                <span className="queue-index">{String(index + 2).padStart(2, "0")}</span>
+                <div><strong>{item.track.title}</strong><small>{item.track.artist} · {item.track.genres[0] ?? "Independent"}</small></div>
+                <time>{formatTime(item.track.duration_seconds)}</time>
+              </div>
+            )) : (
+              <div className="empty-queue">
+                <span>∿</span>
+                <p>生成电台后，个性化序列会在这里展开。</p>
+              </div>
+            )}
+          </div>
+        </aside>
+      </section>
+    </main>
+  );
+}

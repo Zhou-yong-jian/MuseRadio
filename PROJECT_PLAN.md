@@ -27,7 +27,8 @@ AI 分析数据与商业播放服务严格解耦。模型只处理 FMA、Creativ
 - 已生成 200 首和全量 Catalog 两组可复现的 FMA 流派弱标签检索基线。
 - FastAPI 已通过真实 CLAP 文本查询连接 7,989 点本地持久化 Qdrant 并返回真实曲目。
 - Qdrant 支持从 Catalog 一键重建，API 启动时可复用已持久化集合。
-- V1 工程闭环已完成，质量验收尚缺人工相关性评测；V2 尚缺 PostgreSQL 和简单播放器。
+- 简单 Web 播放器已完成：自然语言建台、真实音频播放、Like/Skip/Complete 和动态重排。
+- V1 工程闭环已完成，质量验收尚缺人工相关性评测；V2 尚缺 PostgreSQL 持久化。
 
 ## V0 已实现范围
 
