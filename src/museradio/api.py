@@ -80,6 +80,8 @@ def create_app(catalog_path: str | Path | None = None):
             path=None if qdrant_url else qdrant_path or PROJECT_ROOT / "datasets" / "qdrant",
             url=qdrant_url,
             api_key=os.getenv("MUSERADIO_QDRANT_API_KEY"),
+            reuse_existing=os.getenv("MUSERADIO_QDRANT_REUSE_EXISTING", "1").lower()
+            in {"1", "true", "yes"},
         )
     elif vector_store_name == "memory":
         vector_store = None

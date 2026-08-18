@@ -19,6 +19,7 @@ class QdrantVectorStore(VectorStore):
         url: str | None = None,
         api_key: str | None = None,
         batch_size: int = 256,
+        reuse_existing: bool = False,
     ) -> None:
         try:
             from qdrant_client import QdrantClient
@@ -31,6 +32,7 @@ class QdrantVectorStore(VectorStore):
             raise ValueError("configure exactly one of Qdrant path or URL")
         self.collection_name = collection_name
         self.batch_size = batch_size
+        self.reuse_existing = reuse_existing
         self._tracks: dict[str, Track] = {}
         self._client = (
             QdrantClient(url=url, api_key=api_key)
@@ -80,6 +82,8 @@ class QdrantVectorStore(VectorStore):
 
         self._ensure_collection(dimensions)
         self._tracks.update((track.track_id, track) for track in rows)
+        if self.reuse_existing and self.count() == len(rows):
+            return
         for offset in range(0, len(rows), self.batch_size):
             batch = rows[offset : offset + self.batch_size]
             points = [
@@ -111,3 +115,7 @@ class QdrantVectorStore(VectorStore):
 
     def close(self) -> None:
         self._client.close()
+
+    def count(self) -> int:
+        points_count = self._client.get_collection(self.collection_name).points_count
+        return int(points_count or 0)

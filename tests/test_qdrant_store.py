@@ -28,6 +28,7 @@ def test_qdrant_upsert_and_search(tmp_path) -> None:
     ]
     try:
         store.upsert(tracks)
+        assert store.count() == 3
         results = store.search([1.0, 0.0, 0.0], limit=2)
     finally:
         store.close()
@@ -44,3 +45,23 @@ def test_qdrant_rejects_collection_dimension_mismatch(tmp_path) -> None:
             store.upsert([make_track("three-dimensional", [1.0, 0.0, 0.0])])
     finally:
         store.close()
+
+
+def test_qdrant_reuses_persisted_collection_and_attaches_tracks(tmp_path) -> None:
+    path = tmp_path / "qdrant"
+    tracks = [
+        make_track("near", [1.0, 0.0]),
+        make_track("far", [0.0, 1.0]),
+    ]
+    initial = QdrantVectorStore("tracks", path=path)
+    initial.upsert(tracks)
+    initial.close()
+
+    reused = QdrantVectorStore("tracks", path=path, reuse_existing=True)
+    try:
+        reused.upsert(tracks)
+        results = reused.search([1.0, 0.0], limit=1)
+    finally:
+        reused.close()
+
+    assert results[0][0].track_id == "near"

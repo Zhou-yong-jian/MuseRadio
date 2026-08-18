@@ -118,6 +118,8 @@ python offline/search_clap.py `
 200 首分层样本的弱标签结果见
 [CLAP 200-track baseline](evaluation/clap_weak_label/README.md)。FMA 流派只是粗粒度代理标签，
 不是人工相关性真值，因此这些数字不能当作最终语义检索质量。
+7,989 首有效音频的全量结果见
+[CLAP full-catalog baseline](evaluation/clap_full/README.md)。
 
 生成同样的弱标签评测报告：
 
@@ -132,19 +134,32 @@ python offline/evaluate_genre_retrieval.py `
 
 默认仍使用内存向量索引。启用本地持久化 Qdrant 不需要单独运行服务器：
 
+先从带 embedding 的 Catalog 建立索引：
+
+```powershell
+python offline/build_qdrant_index.py `
+  datasets/fma/clap_full_7995.json `
+  datasets/qdrant_clap_full_7989 `
+  --collection clap_full_7989
+```
+
+然后启动 API：
+
 ```powershell
 $env:MUSERADIO_ENCODER = 'clap'
-$env:MUSERADIO_CATALOG = 'C:\workspace\personal\MuseRadio\datasets\fma\clap_balanced_200.json'
+$env:MUSERADIO_CATALOG = 'C:\workspace\personal\MuseRadio\datasets\fma\clap_full_7995.json'
 $env:MUSERADIO_CLAP_OFFLINE = '1'
 $env:MUSERADIO_VECTOR_STORE = 'qdrant'
-$env:MUSERADIO_QDRANT_PATH = 'C:\workspace\personal\MuseRadio\datasets\qdrant_clap_200'
-$env:MUSERADIO_QDRANT_COLLECTION = 'clap_balanced_200'
+$env:MUSERADIO_QDRANT_PATH = 'C:\workspace\personal\MuseRadio\datasets\qdrant_clap_full_7989'
+$env:MUSERADIO_QDRANT_COLLECTION = 'clap_full_7989'
 uvicorn museradio.api:app
 ```
 
 连接远程 Qdrant 时设置 `MUSERADIO_QDRANT_URL`，需要认证时再设置
 `MUSERADIO_QDRANT_API_KEY`；设置 URL 后会忽略本地路径。一个集合只能保存同一维度的向量，
-更换编码模型时应使用新的集合名。
+更换编码模型时应使用新的集合名。API 默认设置 `MUSERADIO_QDRANT_REUSE_EXISTING=1`：
+当集合点数与 Catalog 一致时直接复用持久化索引，避免每次启动都重写全部向量。
+需要强制刷新相同集合时将其设为 `0`。
 
 ## 测试
 
@@ -153,8 +168,8 @@ pytest -q
 ruff check .
 ```
 
-当前已经完成 V0，并跑通 V1 的 200 首真实 CLAP 基线和 Qdrant 持久化检索。
-下一步是扩大 FMA 索引、补充人工相关性评测，再完成简单播放器；不应先做 AI DJ 或复杂播放器。
+当前已经完成 V0，并跑通 V1 的 7,989 首真实 CLAP 基线和 Qdrant 持久化检索。
+下一步是补充人工相关性评测并完成简单播放器；不应先做 AI DJ 或复杂播放器。
 
 ## FMA-small 数据导入
 
