@@ -1,9 +1,11 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from .clap import TransformersClapEncoder
 from .domain import FeedbackEvent, FeedbackKind
 from .provider import LocalMusicProvider
+from .qdrant_store import QdrantVectorStore
 from .service import MuseRadioService
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -69,8 +71,38 @@ def create_app(catalog_path: str | Path | None = None):
         if encoder_name == "clap"
         else None
     )
-    service = MuseRadioService(LocalMusicProvider.from_json(path), encoder=encoder)
-    app = FastAPI(title="MuseRadio API", version="0.1.0")
+    vector_store_name = os.getenv("MUSERADIO_VECTOR_STORE", "memory").lower()
+    if vector_store_name == "qdrant":
+        qdrant_url = os.getenv("MUSERADIO_QDRANT_URL")
+        qdrant_path = os.getenv("MUSERADIO_QDRANT_PATH")
+        vector_store = QdrantVectorStore(
+            collection_name=os.getenv("MUSERADIO_QDRANT_COLLECTION", "museradio_tracks"),
+            path=None if qdrant_url else qdrant_path or PROJECT_ROOT / "datasets" / "qdrant",
+            url=qdrant_url,
+            api_key=os.getenv("MUSERADIO_QDRANT_API_KEY"),
+        )
+    elif vector_store_name == "memory":
+        vector_store = None
+    else:
+        raise ValueError(
+            f"unsupported MUSERADIO_VECTOR_STORE={vector_store_name!r}; use 'memory' or 'qdrant'"
+        )
+    service = MuseRadioService(
+        LocalMusicProvider.from_json(path),
+        encoder=encoder,
+        vector_store=vector_store,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        try:
+            yield
+        finally:
+            close = getattr(service.store, "close", None)
+            if close is not None:
+                close()
+
+    app = FastAPI(title="MuseRadio API", version="0.1.0", lifespan=lifespan)
 
     @app.get("/health", summary="服务健康检查")
     def health() -> dict[str, str]:

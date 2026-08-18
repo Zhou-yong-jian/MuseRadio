@@ -19,10 +19,20 @@ AI 分析数据与商业播放服务严格解耦。模型只处理 FMA、Creativ
 | V4 个性化实验 | 长期画像、Session 画像、消融实验 | baseline/profile/session/planner 指标对比 |
 | V5 增强（可选） | CLAP 微调或 MERT 特征融合（二选一） | 与基础 CLAP 公平对比并分析结果 |
 
-## 当前实现范围（V0）
+## 当前进度（V1 进行中）
+
+- V0 核心闭环已经完成。
+- FMA-small 共导入 7,995 首有许可证且音频存在的曲目。
+- 已完成 200 首、8 个顶级流派均衡抽样的真实 CLAP 音频向量，512 维，零失败。
+- 已生成可复现的 FMA 流派弱标签检索基线；人工相关性标注推迟，不阻塞工程闭环。
+- FastAPI 已通过真实 CLAP 文本查询连接本地持久化 Qdrant 并返回真实 FMA 曲目。
+- V1 尚缺全量向量构建和人工相关性评测；V2 尚缺 PostgreSQL 和简单播放器。
+
+## V0 已实现范围
 
 - 统一 `Track`、`MusicIntent`、`FeedbackEvent`、`UserProfile` 实体。
 - `EmbeddingEncoder` 与 `VectorStore` 均为端口；开发实现可在无 GPU 环境运行。
+- `VectorStore` 已有内存和 Qdrant 两种实现，Qdrant 支持本地持久化及远程服务。
 - 中文/英文规则解析器作为离线 fallback；未来 LLM 实现不改变业务层。
 - 语义分数、长期偏好、Session 偏好和质量分数融合排序。
 - 能量曲线、前后过渡、艺人重复惩罚的贪心序列规划。
@@ -42,4 +52,3 @@ V1 前不做登录、社交、歌词、AI DJ、TTS、移动端、强化学习、
 - **模型/基础设施过重**：端口化设计，开发替身先验证算法闭环，再替换 CLAP/Qdrant。
 - **评测失真**：FMA 用于 Demo，MusicCaps 用于检索，Last.fm 用于推荐，不强行拼表。
 - **LLM 不稳定**：Schema 校验、规则 fallback、保存原始解析版本。
-

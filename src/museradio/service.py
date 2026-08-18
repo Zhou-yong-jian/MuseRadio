@@ -8,7 +8,7 @@ from .feedback import FeedbackUpdater
 from .intent import IntentParser, RuleBasedIntentParser
 from .provider import LocalMusicProvider
 from .recommendation import PersonalizedRanker, SequencePlanner
-from .vector import EmbeddingEncoder, HashingTextEncoder, InMemoryVectorStore
+from .vector import EmbeddingEncoder, HashingTextEncoder, InMemoryVectorStore, VectorStore
 
 
 @dataclass(slots=True)
@@ -30,11 +30,12 @@ class MuseRadioService:
         provider: LocalMusicProvider,
         encoder: EmbeddingEncoder | None = None,
         intent_parser: IntentParser | None = None,
+        vector_store: VectorStore | None = None,
     ) -> None:
         self.provider = provider
         self.encoder = encoder or HashingTextEncoder()
         self.intent_parser = intent_parser or RuleBasedIntentParser()
-        self.store = InMemoryVectorStore()
+        self.store = vector_store or InMemoryVectorStore()
         self.ranker = PersonalizedRanker()
         self.planner = SequencePlanner()
         self.feedback_updater = FeedbackUpdater()

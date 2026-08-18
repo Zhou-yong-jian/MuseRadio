@@ -10,6 +10,16 @@ def recall_at_k(ranked_ids: Sequence[str], relevant_ids: set[str], k: int) -> fl
     return len(set(ranked_ids[:k]) & relevant_ids) / len(relevant_ids)
 
 
+def precision_at_k(ranked_ids: Sequence[str], relevant_ids: set[str], k: int) -> float:
+    if k <= 0:
+        return 0.0
+    return len(set(ranked_ids[:k]) & relevant_ids) / k
+
+
+def hit_rate_at_k(ranked_ids: Sequence[str], relevant_ids: set[str], k: int) -> float:
+    return float(bool(set(ranked_ids[:k]) & relevant_ids))
+
+
 def reciprocal_rank(ranked_ids: Sequence[str], relevant_ids: set[str], k: int | None = None) -> float:
     candidates = ranked_ids[:k] if k else ranked_ids
     for rank, track_id in enumerate(candidates, start=1):
@@ -46,4 +56,3 @@ def intra_list_diversity(embeddings: Sequence[Sequence[float]]) -> float:
                 sum(a * b for a, b in zip(embeddings[left_index], embeddings[right_index]))
             )
     return 1.0 - sum(similarities) / len(similarities)
-

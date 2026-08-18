@@ -4,7 +4,13 @@ import unittest
 from pathlib import Path
 
 from museradio.domain import FeedbackEvent, FeedbackKind
-from museradio.evaluation import ndcg_at_k, recall_at_k, reciprocal_rank
+from museradio.evaluation import (
+    hit_rate_at_k,
+    ndcg_at_k,
+    precision_at_k,
+    recall_at_k,
+    reciprocal_rank,
+)
 from museradio.intent import RuleBasedIntentParser
 from museradio.provider import LocalMusicProvider
 from museradio.service import MuseRadioService
@@ -82,6 +88,9 @@ class EvaluationTests(unittest.TestCase):
         ranked = ["a", "b", "c", "d"]
         relevant = {"b", "d"}
         self.assertEqual(recall_at_k(ranked, relevant, 2), 0.5)
+        self.assertEqual(precision_at_k(ranked, relevant, 2), 0.5)
+        self.assertEqual(hit_rate_at_k(ranked, relevant, 1), 0.0)
+        self.assertEqual(hit_rate_at_k(ranked, relevant, 2), 1.0)
         self.assertEqual(reciprocal_rank(ranked, relevant), 0.5)
         self.assertGreater(ndcg_at_k(ranked, relevant, 4), 0.5)
 

@@ -15,6 +15,7 @@ MuseRadio 是一个面向自然语言音乐需求的多模态个性化电台。�
 
 - 中文/英文规则意图解析 fallback，支持情绪、流派、乐器、场景、避开项和能量曲线。
 - 可替换的 `EmbeddingEncoder`、`VectorStore`、`IntentParser` 与 `MusicProvider` 端口。
+- 内存向量检索和可持久化的本地/远程 Qdrant 向量检索。
 - 零依赖哈希编码器用于快速开发；真实 Hugging Face CLAP 音频/文本编码器用于模型实验。
 - 语义、长期画像、Session 画像和质量融合排序。
 - 能量曲线、歌曲过渡、艺人重复和避开项约束的序列规划。
@@ -113,7 +114,37 @@ python offline/search_clap.py `
   --top-k 5 --device cpu --offline
 ```
 
-20 首真实音频的首轮运行记录见 [CLAP smoke report](evaluation/clap_smoke/README.md)。该结果只证明 Audio/Text 端到端链路有效，不代表正式检索指标。
+20 首真实音频的首轮运行记录见 [CLAP smoke report](evaluation/clap_smoke/README.md)。
+200 首分层样本的弱标签结果见
+[CLAP 200-track baseline](evaluation/clap_weak_label/README.md)。FMA 流派只是粗粒度代理标签，
+不是人工相关性真值，因此这些数字不能当作最终语义检索质量。
+
+生成同样的弱标签评测报告：
+
+```powershell
+python offline/evaluate_genre_retrieval.py `
+  datasets/fma/clap_balanced_200.json `
+  --device cpu --offline `
+  --output datasets/fma/genre_weak_label_report_200.json
+```
+
+## 使用 Qdrant
+
+默认仍使用内存向量索引。启用本地持久化 Qdrant 不需要单独运行服务器：
+
+```powershell
+$env:MUSERADIO_ENCODER = 'clap'
+$env:MUSERADIO_CATALOG = 'C:\workspace\personal\MuseRadio\datasets\fma\clap_balanced_200.json'
+$env:MUSERADIO_CLAP_OFFLINE = '1'
+$env:MUSERADIO_VECTOR_STORE = 'qdrant'
+$env:MUSERADIO_QDRANT_PATH = 'C:\workspace\personal\MuseRadio\datasets\qdrant_clap_200'
+$env:MUSERADIO_QDRANT_COLLECTION = 'clap_balanced_200'
+uvicorn museradio.api:app
+```
+
+连接远程 Qdrant 时设置 `MUSERADIO_QDRANT_URL`，需要认证时再设置
+`MUSERADIO_QDRANT_API_KEY`；设置 URL 后会忽略本地路径。一个集合只能保存同一维度的向量，
+更换编码模型时应使用新的集合名。
 
 ## 测试
 
@@ -122,7 +153,8 @@ pytest -q
 ruff check .
 ```
 
-当前实现是 V0，而不是最终产品。下一步应导入 FMA-small 的合法子集并完成真实 CLAP 检索基线与 Recall@K/MRR 报告，再接 Qdrant 和前端；不应先做 AI DJ 或复杂播放器。
+当前已经完成 V0，并跑通 V1 的 200 首真实 CLAP 基线和 Qdrant 持久化检索。
+下一步是扩大 FMA 索引、补充人工相关性评测，再完成简单播放器；不应先做 AI DJ 或复杂播放器。
 
 ## FMA-small 数据导入
 
