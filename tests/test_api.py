@@ -23,10 +23,27 @@ def test_health_and_radio_feedback_contract() -> None:
     first_id = result["queue"][0]["track"]["track_id"]
     feedback = client.post(
         f"/v1/sessions/{result['session_id']}/feedback",
-        json={"track_id": first_id, "kind": "like", "length": 4},
+        json={
+            "event_id": "api-feedback-01",
+            "track_id": first_id,
+            "kind": "like",
+            "length": 4,
+        },
     )
     assert feedback.status_code == 200
     assert first_id not in [item["track"]["track_id"] for item in feedback.json()["queue"]]
+
+    duplicate = client.post(
+        f"/v1/sessions/{result['session_id']}/feedback",
+        json={
+            "event_id": "api-feedback-01",
+            "track_id": first_id,
+            "kind": "like",
+            "length": 4,
+        },
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["queue"] == feedback.json()["queue"]
 
 
 def test_default_catalog_does_not_depend_on_working_directory(tmp_path) -> None:

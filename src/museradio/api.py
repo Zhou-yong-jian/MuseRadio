@@ -7,12 +7,16 @@ from .domain import FeedbackEvent, FeedbackKind
 from .provider import LocalMusicProvider
 from .qdrant_store import QdrantVectorStore
 from .service import MuseRadioService
+from .state import RadioStateStore
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CATALOG = PROJECT_ROOT / "data" / "sample_catalog.json"
 
 
-def create_app(catalog_path: str | Path | None = None):
+def create_app(
+    catalog_path: str | Path | None = None,
+    state_store: RadioStateStore | None = None,
+):
     try:
         from fastapi import FastAPI, HTTPException
         from fastapi.middleware.cors import CORSMiddleware
@@ -24,6 +28,7 @@ def create_app(catalog_path: str | Path | None = None):
     class RadioRequest(BaseModel):
         user_id: str = Field(
             min_length=1,
+            max_length=255,
             description="用户唯一标识，用于读取和更新该用户的长期音乐偏好。",
             examples=["demo-user"],
         )
@@ -41,6 +46,13 @@ def create_app(catalog_path: str | Path | None = None):
         )
 
     class FeedbackRequest(BaseModel):
+        event_id: str | None = Field(
+            default=None,
+            min_length=1,
+            max_length=255,
+            description="客户端生成的幂等键；重试同一反馈时应复用该值。",
+            examples=["feedback-01"],
+        )
         track_id: str = Field(
             description="发生反馈的歌曲 ID，应来自当前 Session 的推荐结果。",
             examples=["t01"],
@@ -91,10 +103,20 @@ def create_app(catalog_path: str | Path | None = None):
         raise ValueError(
             f"unsupported MUSERADIO_VECTOR_STORE={vector_store_name!r}; use 'memory' or 'qdrant'"
         )
+    configured_database_url = os.getenv("MUSERADIO_DATABASE_URL")
+    if state_store is None and configured_database_url:
+        from .persistence import SqlAlchemyRadioStateStore
+
+        state_store = SqlAlchemyRadioStateStore(
+            configured_database_url,
+            create_schema=os.getenv("MUSERADIO_DATABASE_AUTO_CREATE", "0").lower()
+            in {"1", "true", "yes"},
+        )
     service = MuseRadioService(
         LocalMusicProvider.from_json(path),
         encoder=encoder,
         vector_store=vector_store,
+        state_store=state_store,
     )
 
     @asynccontextmanager
@@ -102,9 +124,7 @@ def create_app(catalog_path: str | Path | None = None):
         try:
             yield
         finally:
-            close = getattr(service.store, "close", None)
-            if close is not None:
-                close()
+            service.close()
 
     app = FastAPI(title="MuseRadio API", version="0.1.0", lifespan=lifespan)
     cors_origins = [
@@ -166,7 +186,12 @@ def create_app(catalog_path: str | Path | None = None):
     )
     def feedback(session_id: str, request: FeedbackRequest) -> dict[str, object]:
         try:
-            event = FeedbackEvent(request.track_id, request.kind, request.listened_seconds)
+            event = FeedbackEvent(
+                request.track_id,
+                request.kind,
+                request.listened_seconds,
+                **({"event_id": request.event_id} if request.event_id else {}),
+            )
             return service.submit_feedback(session_id, event, request.length).to_dict()
         except KeyError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error

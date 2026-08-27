@@ -161,6 +161,36 @@ uvicorn museradio.api:app
 当集合点数与 Catalog 一致时直接复用持久化索引，避免每次启动都重写全部向量。
 需要强制刷新相同集合时将其设为 `0`。
 
+## 持久化用户、Session 与反馈
+
+默认状态存储仍是内存实现，适合测试和快速体验。设置 `MUSERADIO_DATABASE_URL` 后，API
+会改用 SQLAlchemy 保存用户长期画像、Session 意图与短期画像、已播放曲目和原始反馈事件。
+曲目向量仍由 Qdrant 管理；用户与 Session 向量只按主键读取，不需要 pgvector。
+
+PostgreSQL 示例：
+
+```powershell
+$env:MUSERADIO_DATABASE_URL = `
+  'postgresql+psycopg://museradio:change-me@127.0.0.1:5432/museradio'
+alembic upgrade head
+uvicorn museradio.api:app --reload
+```
+
+没有本地 PostgreSQL 时，可先用 SQLite 开发同一套持久化接口和迁移：
+
+```powershell
+$env:MUSERADIO_DATABASE_URL = `
+  'sqlite+pysqlite:///E:/workspace/MuseRadio/data/museradio.sqlite3'
+alembic upgrade head
+uvicorn museradio.api:app --reload
+```
+
+生产和共享环境应始终执行 Alembic 迁移。`MUSERADIO_DATABASE_AUTO_CREATE=1` 只用于一次性
+本地实验或测试，它会根据当前 ORM metadata 自动建表，不能替代迁移历史。
+
+反馈请求支持可选的 `event_id`。客户端重试同一条 Like/Skip/Complete 时应复用该值，服务端
+会将其作为幂等键，避免画像被重复更新。不传时仍兼容旧客户端，由服务端生成事件 ID。
+
 ## Web 播放器
 
 播放器位于 `web/`，支持自然语言建台、真实 FMA 音频播放、进度拖动、自动下一首、
@@ -194,9 +224,9 @@ pytest -q
 ruff check .
 ```
 
-当前已经完成 V0、V1 的 7,989 首真实 CLAP/Qdrant 工程闭环，以及 V2 的简单 Web
-播放器。下一步是持久化用户、Session 与反馈数据，再补充人工相关性评测；不应先做
-AI DJ 或复杂播放器。
+当前已经完成 V0、V1 的 7,989 首真实 CLAP/Qdrant 工程闭环，以及 V2 的 Web 播放器、
+用户/Session/反馈持久化端口、SQLAlchemy 实现和 Alembic 迁移。下一步是用真实 PostgreSQL
+做一次部署验证，再补充人工相关性评测；不应先做 AI DJ 或复杂播放器。
 
 ## FMA-small 数据导入
 

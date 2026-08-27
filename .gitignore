@@ -8,6 +8,8 @@ dist/
 build/
 *.egg-info/
 .env
+*.sqlite
+*.sqlite3
 talking.txt
 data/catalog.json
 data/embeddings.json

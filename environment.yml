@@ -5,4 +5,4 @@ dependencies:
   - python=3.11
   - pip
   - pip:
-      - -e .[api,dev,clap,vector]
+      - -e .[api,dev,clap,persistence,vector]

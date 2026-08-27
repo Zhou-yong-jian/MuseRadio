@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
+from uuid import uuid4
 
 Vector = list[float]
 
@@ -79,6 +80,7 @@ class FeedbackEvent:
     track_id: str
     kind: FeedbackKind
     listened_seconds: float | None = None
+    event_id: str = field(default_factory=lambda: uuid4().hex)
 
 
 @dataclass(slots=True)

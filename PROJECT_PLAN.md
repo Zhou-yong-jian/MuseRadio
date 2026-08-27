@@ -19,7 +19,7 @@ AI 分析数据与商业播放服务严格解耦。模型只处理 FMA、Creativ
 | V4 个性化实验 | 长期画像、Session 画像、消融实验 | baseline/profile/session/planner 指标对比 |
 | V5 增强（可选） | CLAP 微调或 MERT 特征融合（二选一） | 与基础 CLAP 公平对比并分析结果 |
 
-## 当前进度（V1 进行中）
+## 当前进度（V2 进行中）
 
 - V0 核心闭环已经完成。
 - FMA-small 共导入 7,995 首有许可证且音频存在的曲目。
@@ -28,7 +28,8 @@ AI 分析数据与商业播放服务严格解耦。模型只处理 FMA、Creativ
 - FastAPI 已通过真实 CLAP 文本查询连接 7,989 点本地持久化 Qdrant 并返回真实曲目。
 - Qdrant 支持从 Catalog 一键重建，API 启动时可复用已持久化集合。
 - 简单 Web 播放器已完成：自然语言建台、真实音频播放、Like/Skip/Complete 和动态重排。
-- V1 工程闭环已完成，质量验收尚缺人工相关性评测；V2 尚缺 PostgreSQL 持久化。
+- 用户、Session 与反馈已具备内存/SQLAlchemy 双实现、Alembic 迁移和反馈幂等控制。
+- V1 工程闭环已完成，质量验收尚缺人工相关性评测；V2 尚需真实 PostgreSQL 部署验证。
 
 ## V0 已实现范围
 

@@ -59,6 +59,7 @@ function hueFor(trackId: string): number {
 export default function Home() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const resumeAfterFeedback = useRef(false);
+  const pendingFeedback = useRef<{ key: string; eventId: string } | null>(null);
   const [query, setQuery] = useState(
     "今晚写代码，想听安静专注的电子音乐，后面慢慢有精神",
   );
@@ -128,6 +129,7 @@ export default function Home() {
       });
       if (!response.ok) throw new Error(`建台失败（${response.status}）`);
       const result = (await response.json()) as RadioResponse;
+      pendingFeedback.current = null;
       setSessionId(result.session_id);
       setIntent(result.intent);
       installQueue(result.queue, false);
@@ -146,10 +148,15 @@ export default function Home() {
     setError(null);
     audioRef.current?.pause();
     try {
+      const feedbackKey = `${sessionId}:${current.track.track_id}:${kind}`;
+      if (pendingFeedback.current?.key !== feedbackKey) {
+        pendingFeedback.current = { key: feedbackKey, eventId: crypto.randomUUID() };
+      }
       const response = await fetch(`${apiBase()}/v1/sessions/${sessionId}/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          event_id: pendingFeedback.current.eventId,
           track_id: current.track.track_id,
           kind,
           listened_seconds: elapsed,
@@ -158,6 +165,7 @@ export default function Home() {
       });
       if (!response.ok) throw new Error(`反馈失败（${response.status}）`);
       const result = (await response.json()) as RadioResponse;
+      pendingFeedback.current = null;
       setIntent(result.intent);
       installQueue(result.queue, keepPlaying);
     } catch (reason) {
