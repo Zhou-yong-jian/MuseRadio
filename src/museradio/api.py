@@ -80,8 +80,13 @@ def create_app(
     encoder_name = os.getenv("MUSERADIO_ENCODER", "hashing").lower()
     clap_offline = os.getenv("MUSERADIO_CLAP_OFFLINE", "0").lower() in {"1", "true", "yes"}
     clap_device = os.getenv("MUSERADIO_CLAP_DEVICE", "auto").lower()
+    clap_model = os.getenv("MUSERADIO_CLAP_MODEL", "laion/clap-htsat-unfused")
     encoder = (
-        TransformersClapEncoder(device=clap_device, local_files_only=clap_offline)
+        TransformersClapEncoder(
+            clap_model,
+            device=clap_device,
+            local_files_only=clap_offline,
+        )
         if encoder_name == "clap"
         else None
     )

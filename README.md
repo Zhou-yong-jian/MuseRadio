@@ -85,6 +85,7 @@ API：
 ```powershell
 $env:MUSERADIO_ENCODER = 'clap'
 $env:MUSERADIO_CATALOG = 'C:\workspace\personal\MuseRadio\data\catalog_with_embeddings.json'
+$env:MUSERADIO_CLAP_MODEL = 'laion/clap-htsat-unfused'
 $env:MUSERADIO_CLAP_DEVICE = 'cpu'
 $env:MUSERADIO_CLAP_OFFLINE = '1'
 uvicorn museradio.api:app
@@ -148,6 +149,7 @@ python offline/build_qdrant_index.py `
 ```powershell
 $env:MUSERADIO_ENCODER = 'clap'
 $env:MUSERADIO_CATALOG = 'C:\workspace\personal\MuseRadio\datasets\fma\clap_full_7995.json'
+$env:MUSERADIO_CLAP_MODEL = 'laion/clap-htsat-unfused'
 $env:MUSERADIO_CLAP_OFFLINE = '1'
 $env:MUSERADIO_VECTOR_STORE = 'qdrant'
 $env:MUSERADIO_QDRANT_PATH = 'C:\workspace\personal\MuseRadio\datasets\qdrant_clap_full_7989'
@@ -199,8 +201,8 @@ Like、Skip，以及反馈后的动态重排。
 先按上面的 CLAP + Qdrant 环境变量启动 API：
 
 ```powershell
-& 'C:\Users\zyj\.conda\envs\museradio\Scripts\uvicorn.exe' `
-  museradio.api:app --host 127.0.0.1 --port 8000
+& 'C:\Users\JerryZhou\.conda\envs\museradio\Scripts\uvicorn.exe' `
+  museradio.api:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
 
 另开一个 PowerShell 窗口启动前端：
@@ -239,3 +241,16 @@ python offline/import_fma.py `
 ```
 
 导入器会流式解析 FMA 的多级 CSV 表头，只选择 `small` 子集，检查每首 MP3 是否存在，映射流派、标签和许可证，并默认排除缺失许可证的条目。生成的音频路径相对 Catalog 保存，换目录后仍可加载。`datasets/` 整体被 Git 忽略。
+
+网络无法稳定访问官方归档时，也可以使用保留逐曲许可证信息的 Hugging Face Parquet
+重打包版本。将 15 个 `train-*.parquet` 分片放到 `datasets/fma/` 后运行：
+
+```powershell
+pip install -e '.[data]'
+python offline/import_fma_parquet.py `
+  --root datasets/fma `
+  --output datasets/fma/museradio_catalog.json
+```
+
+该导入器从内嵌音频路径恢复原始 FMA 曲目 ID，把 MP3 解包到 `datasets/fma/audio/`，
+并映射流派、标签和具体许可证。已存在且大小一致的 MP3 会被复用，因此中断后可以重跑。
