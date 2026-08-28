@@ -173,7 +173,9 @@ def create_app(
         if anthropic_api_key and anthropic_model
         else fallback_planner
     )
-    tts_cache_dir = PROJECT_ROOT / "data" / "tts"
+    tts_cache_dir = Path(
+        os.getenv("MUSERADIO_TTS_CACHE_DIR", PROJECT_ROOT / "data" / "tts")
+    ).expanduser().resolve()
     browser_speech = BrowserSpeechProvider()
     tts_endpoint = os.getenv("MUSERADIO_TTS_ENDPOINT")
     speech_provider = (
