@@ -81,6 +81,7 @@ export default function Home() {
   const [isUpdating, setIsUpdating] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [likedTrackIds, setLikedTrackIds] = useState<Set<string>>(() => new Set());
 
   const current = queue[0] ?? null;
   const currentTrackId = current?.track.track_id;
@@ -132,6 +133,7 @@ export default function Home() {
       pendingFeedback.current = null;
       setSessionId(result.session_id);
       setIntent(result.intent);
+      setLikedTrackIds(new Set());
       installQueue(result.queue, false);
       setIsConnected(true);
     } catch (reason) {
@@ -144,11 +146,12 @@ export default function Home() {
 
   async function submitFeedback(kind: "like" | "skip" | "complete", keepPlaying = false) {
     if (!sessionId || !current || isUpdating) return;
+    const feedbackTrack = current;
     setIsUpdating(true);
     setError(null);
-    audioRef.current?.pause();
+    if (kind !== "like") audioRef.current?.pause();
     try {
-      const feedbackKey = `${sessionId}:${current.track.track_id}:${kind}`;
+      const feedbackKey = `${sessionId}:${feedbackTrack.track.track_id}:${kind}`;
       if (pendingFeedback.current?.key !== feedbackKey) {
         pendingFeedback.current = { key: feedbackKey, eventId: crypto.randomUUID() };
       }
@@ -157,17 +160,28 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           event_id: pendingFeedback.current.eventId,
-          track_id: current.track.track_id,
+          track_id: feedbackTrack.track.track_id,
           kind,
           listened_seconds: elapsed,
-          length: 8,
+          length: kind === "like" ? 7 : 8,
         }),
       });
       if (!response.ok) throw new Error(`反馈失败（${response.status}）`);
       const result = (await response.json()) as RadioResponse;
       pendingFeedback.current = null;
       setIntent(result.intent);
-      installQueue(result.queue, keepPlaying);
+      if (kind === "like") {
+        setLikedTrackIds((previous) => new Set(previous).add(feedbackTrack.track.track_id));
+        setQueue((previous) => {
+          if (previous[0]?.track.track_id !== feedbackTrack.track.track_id) return previous;
+          const rerankedTail = result.queue.filter(
+            (item) => item.track.track_id !== feedbackTrack.track.track_id,
+          );
+          return [feedbackTrack, ...rerankedTail];
+        });
+      } else {
+        installQueue(result.queue, keepPlaying);
+      }
     } catch (reason) {
       resumeAfterFeedback.current = false;
       setError(reason instanceof Error ? reason.message : "反馈提交失败");
@@ -289,7 +303,15 @@ export default function Home() {
             <div className="transport">
               <button className="ghost skip" type="button" aria-label="跳过并重排" disabled={!current || isUpdating} onClick={() => void submitFeedback("skip", true)}>×</button>
               <button className="play" type="button" aria-label={isPlaying ? "暂停" : "播放"} disabled={!current} onClick={() => void togglePlayback()}>{isPlaying ? "Ⅱ" : "▶"}</button>
-              <button className="ghost like" type="button" aria-label="喜欢并重排" disabled={!current || isUpdating} onClick={() => void submitFeedback("like", true)}>♡</button>
+              <button
+                className="ghost like"
+                type="button"
+                aria-label={current && likedTrackIds.has(current.track.track_id) ? "已喜欢" : "喜欢并重排后续歌曲"}
+                disabled={!current || isUpdating || likedTrackIds.has(current.track.track_id)}
+                onClick={() => void submitFeedback("like")}
+              >
+                {current && likedTrackIds.has(current.track.track_id) ? "♥" : "♡"}
+              </button>
             </div>
             {current && <p className="semantic-score">semantic match {Math.round(current.score_components.semantic * 100)}%</p>}
           </div>

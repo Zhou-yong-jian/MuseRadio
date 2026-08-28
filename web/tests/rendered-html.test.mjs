@@ -36,6 +36,9 @@ test("removes disposable starter preview assets", async () => {
   assert.match(page, /\/v1\/radio/);
   assert.match(page, /\/feedback/);
   assert.match(page, /<audio/);
+  assert.match(page, /kind !== "like"/);
+  assert.match(page, /return \[feedbackTrack, \.\.\.rerankedTail\]/);
+  assert.match(page, /submitFeedback\("like"\)/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   await assert.rejects(access(new URL("../app/_sites-preview", import.meta.url)));
 });
