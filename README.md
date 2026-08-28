@@ -50,6 +50,18 @@ conda activate museradio
 
 ## 快速运行
 
+完成环境与依赖安装后，可在项目根目录一键启动 API 和 Web：
+
+```powershell
+.\scripts\dev.ps1
+```
+
+脚本会加载 `.env`、解析本机 Conda/Node 运行时、把日志写入 `data/logs/`，并输出
+`/v1/readiness` 集成预检结果。传入 `-OpenBrowser` 可在服务就绪后打开页面。按
+`Ctrl+C` 会同时关闭两个服务。
+
+也可以分别启动：
+
 CLI：
 
 ```powershell

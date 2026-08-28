@@ -15,6 +15,10 @@ def test_health_and_radio_feedback_contract() -> None:
     providers = client.get("/v1/providers").json()
     assert providers["local"]["configured"] is True
     assert providers["netease"]["configured"] is False
+    readiness = client.get("/v1/readiness").json()
+    assert readiness["ready_for_local_radio"] is True
+    assert readiness["ready_for_online_ai_radio"] is False
+    assert "netease" in readiness["missing"]
     response = client.post(
         "/v1/radio",
         json={"user_id": "api-user", "query": "安静的钢琴电子音乐，慢慢有精神", "length": 4},

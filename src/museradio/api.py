@@ -226,25 +226,46 @@ def create_app(
         expose_headers=["Accept-Ranges", "Content-Length", "Content-Range"],
     )
 
-    @app.get("/health", summary="服务健康检查")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
-
-    @app.get("/v1/providers", summary="查看音乐源连接状态")
-    def provider_status() -> dict[str, object]:
-        netease_status: dict[str, object] = {
+    def netease_connection_status() -> dict[str, object]:
+        status: dict[str, object] = {
             "configured": netease_provider is not None,
             "authenticated": False,
         }
         if netease_provider is not None:
             try:
                 netease_provider.account_user_id()
-                netease_status["authenticated"] = True
+                status["authenticated"] = True
             except NeteaseGatewayError as error:
-                netease_status["error"] = str(error)
+                status["error"] = str(error)
+        return status
+
+    @app.get("/health", summary="服务健康检查")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/v1/providers", summary="查看音乐源连接状态")
+    def provider_status() -> dict[str, object]:
         return {
             "local": {"configured": True},
-            "netease": netease_status,
+            "netease": netease_connection_status(),
+        }
+
+    @app.get("/v1/readiness", summary="查看最终产品外部集成就绪状态")
+    def integration_readiness() -> dict[str, object]:
+        netease_status = netease_connection_status()
+        checks = {
+            "local_radio": True,
+            "netease": netease_status.get("authenticated") is True,
+            "weather": weather_provider is not None,
+            "ai_planner": bool(anthropic_api_key and anthropic_model),
+            "custom_voice": bool(tts_endpoint),
+        }
+        missing = [name for name, ready in checks.items() if not ready and name != "local_radio"]
+        return {
+            "ready_for_local_radio": True,
+            "ready_for_online_ai_radio": all(checks.values()),
+            "checks": checks,
+            "missing": missing,
         }
 
     @app.get(

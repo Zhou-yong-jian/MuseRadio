@@ -14,6 +14,7 @@ talking.txt
 data/catalog.json
 data/embeddings.json
 data/catalog_with_embeddings.json
+data/logs/
 data/**/*.mp3
 data/**/*.wav
 data/**/*.flac
