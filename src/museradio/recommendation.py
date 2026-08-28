@@ -8,10 +8,12 @@ from .vector import cosine
 
 @dataclass(frozen=True, slots=True)
 class RankingWeights:
-    semantic: float = 0.60
-    profile: float = 0.16
-    session: float = 0.18
-    quality: float = 0.06
+    semantic: float = 0.52
+    profile: float = 0.14
+    session: float = 0.14
+    structured: float = 0.14
+    quality: float = 0.04
+    novelty: float = 0.02
 
 
 class PersonalizedRanker:
@@ -23,21 +25,48 @@ class PersonalizedRanker:
         candidates: list[tuple[Track, float]],
         user: UserProfile,
         session_profile: Vector | None,
+        intent: MusicIntent | None = None,
     ) -> list[RankedTrack]:
         ranked: list[RankedTrack] = []
         for track, semantic in candidates:
             profile = cosine(user.long_term, track.embedding)
             session = cosine(session_profile, track.embedding)
+            structured = self._structured_score(user, track)
+            novelty = 0.0 if track.track_id in user.known_track_ids else 1.0
+            exploration = intent.exploration if intent is not None else user.exploration_ratio
             score = (
                 self.weights.semantic * semantic
                 + self.weights.profile * profile
                 + self.weights.session * session
+                + self.weights.structured * structured
                 + self.weights.quality * track.quality
+                + self.weights.novelty * novelty * (0.5 + exploration * 2.5)
             )
             ranked.append(
-                RankedTrack(track, score, semantic, profile, session, track.quality)
+                RankedTrack(
+                    track,
+                    score,
+                    semantic,
+                    profile,
+                    session,
+                    track.quality,
+                    structured,
+                    novelty,
+                )
             )
         return sorted(ranked, key=lambda item: item.score, reverse=True)
+
+    @staticmethod
+    def _structured_score(user: UserProfile, track: Track) -> float:
+        values = [
+            user.artist_affinity.get(track.artist.strip().lower(), 0.0),
+            user.provider_affinity.get(track.provider.strip().lower(), 0.0),
+        ]
+        values.extend(
+            user.genre_affinity.get(genre.strip().lower(), 0.0) for genre in track.genres
+        )
+        active = [value for value in values if value != 0.0]
+        return sum(active) / len(active) if active else 0.0
 
 
 @dataclass(frozen=True, slots=True)

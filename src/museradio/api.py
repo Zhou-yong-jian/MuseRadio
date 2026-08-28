@@ -3,10 +3,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from .clap import TransformersClapEncoder
+from .context import OpenMeteoWeatherProvider, SystemContextProvider
 from .domain import FeedbackEvent, FeedbackKind
-from .provider import LocalMusicProvider
+from .netease import NeteaseGatewayError, NeteaseMusicProvider
+from .program import AnthropicProgramPlanner, FallbackProgramPlanner, RuleBasedProgramPlanner
+from .provider import CompositeMusicProvider, LocalMusicProvider, PlaybackKind
 from .qdrant_store import QdrantVectorStore
+from .queue import ProgramQueueBuilder
 from .service import MuseRadioService
+from .speech import BrowserSpeechProvider, FallbackSpeechProvider, HttpSpeechProvider
 from .state import RadioStateStore
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -75,6 +80,13 @@ def create_app(
             examples=[8],
         )
 
+    class LibraryImportRequest(BaseModel):
+        limit: int = Field(default=1000, ge=1, le=10000)
+
+    class InstructionRequest(BaseModel):
+        instruction: str = Field(min_length=1, max_length=1000)
+        length: int = Field(default=8, ge=1, le=50)
+
     configured_catalog = os.getenv("MUSERADIO_CATALOG")
     path = Path(catalog_path or configured_catalog or DEFAULT_CATALOG).expanduser().resolve()
     encoder_name = os.getenv("MUSERADIO_ENCODER", "hashing").lower()
@@ -117,11 +129,76 @@ def create_app(
             create_schema=os.getenv("MUSERADIO_DATABASE_AUTO_CREATE", "0").lower()
             in {"1", "true", "yes"},
         )
+    local_provider = LocalMusicProvider.from_json(path)
+    netease_base_url = os.getenv("MUSERADIO_NETEASE_BASE_URL")
+    netease_provider = (
+        NeteaseMusicProvider(
+            netease_base_url,
+            cookie=os.getenv("MUSERADIO_NETEASE_COOKIE"),
+            playback_level=os.getenv("MUSERADIO_NETEASE_LEVEL", "standard"),
+        )
+        if netease_base_url
+        else None
+    )
+    provider = (
+        CompositeMusicProvider([local_provider, netease_provider])
+        if netease_provider is not None
+        else local_provider
+    )
+    latitude = os.getenv("MUSERADIO_LATITUDE")
+    longitude = os.getenv("MUSERADIO_LONGITUDE")
+    weather_provider = (
+        OpenMeteoWeatherProvider(
+            float(latitude),
+            float(longitude),
+            location=os.getenv("MUSERADIO_LOCATION", "当前位置"),
+        )
+        if latitude and longitude
+        else None
+    )
+    context_provider = SystemContextProvider(weather_provider)
+    fallback_planner = RuleBasedProgramPlanner()
+    anthropic_api_key = os.getenv("MUSERADIO_ANTHROPIC_API_KEY")
+    anthropic_model = os.getenv("MUSERADIO_ANTHROPIC_MODEL")
+    program_planner = (
+        FallbackProgramPlanner(
+            AnthropicProgramPlanner(
+                anthropic_api_key,
+                anthropic_model,
+                base_url=os.getenv("MUSERADIO_ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
+            ),
+            fallback_planner,
+        )
+        if anthropic_api_key and anthropic_model
+        else fallback_planner
+    )
+    tts_cache_dir = PROJECT_ROOT / "data" / "tts"
+    browser_speech = BrowserSpeechProvider()
+    tts_endpoint = os.getenv("MUSERADIO_TTS_ENDPOINT")
+    speech_provider = (
+        FallbackSpeechProvider(
+            HttpSpeechProvider(
+                tts_endpoint,
+                api_key=os.getenv("MUSERADIO_TTS_API_KEY"),
+                cache_dir=tts_cache_dir,
+            ),
+            browser_speech,
+        )
+        if tts_endpoint
+        else browser_speech
+    )
+    queue_builder = ProgramQueueBuilder(
+        speech_provider,
+        voice_id=os.getenv("MUSERADIO_TTS_VOICE_ID", "default"),
+    )
     service = MuseRadioService(
-        LocalMusicProvider.from_json(path),
+        provider,
         encoder=encoder,
         vector_store=vector_store,
         state_store=state_store,
+        context_provider=context_provider,
+        program_planner=program_planner,
+        queue_builder=queue_builder,
     )
 
     @asynccontextmanager
@@ -158,10 +235,14 @@ def create_app(
         description="以支持浏览器 Range 请求的文件响应返回当前 Catalog 中的本地音频。",
     )
     def track_audio(track_id: str):
-        playable_uri = service.provider.playable_uri(track_id)
-        if not playable_uri:
+        resource = service.provider.resolve_playback(track_id)
+        if not resource:
             raise HTTPException(status_code=404, detail=f"unknown track: {track_id}")
-        audio_path = Path(playable_uri)
+        if resource.kind is PlaybackKind.REMOTE_URL:
+            from fastapi.responses import RedirectResponse
+
+            return RedirectResponse(resource.uri, status_code=307)
+        audio_path = Path(resource.uri)
         if not audio_path.is_file():
             raise HTTPException(status_code=404, detail=f"audio file unavailable: {track_id}")
         media_types = {
@@ -172,6 +253,16 @@ def create_app(
             ".m4a": "audio/mp4",
         }
         return FileResponse(audio_path, media_type=media_types.get(audio_path.suffix.lower()))
+
+    @app.get("/v1/speech/{filename}", summary="播放已生成的 DJ 串词音频")
+    def speech_audio(filename: str):
+        if Path(filename).name != filename or Path(filename).suffix.lower() not in {".mp3", ".wav"}:
+            raise HTTPException(status_code=404, detail="unknown speech clip")
+        audio_path = (tts_cache_dir / filename).resolve()
+        if audio_path.parent != tts_cache_dir.resolve() or not audio_path.is_file():
+            raise HTTPException(status_code=404, detail="unknown speech clip")
+        media_type = "audio/wav" if audio_path.suffix.lower() == ".wav" else "audio/mpeg"
+        return FileResponse(audio_path, media_type=media_type)
 
     @app.post(
         "/v1/radio",
@@ -198,6 +289,42 @@ def create_app(
                 **({"event_id": request.event_id} if request.event_id else {}),
             )
             return service.submit_feedback(session_id, event, request.length).to_dict()
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.post(
+        "/v1/users/{user_id}/providers/netease/import",
+        summary="从网易云喜欢列表初始化用户画像",
+    )
+    def import_netease_library(
+        user_id: str, request: LibraryImportRequest
+    ) -> dict[str, object]:
+        if netease_provider is None:
+            raise HTTPException(status_code=503, detail="NetEase provider is not configured")
+        try:
+            tracks = netease_provider.liked_tracks(request.limit)
+            profile = service.import_liked_tracks(user_id, tracks)
+        except NeteaseGatewayError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        return {
+            "provider": "netease",
+            "imported_tracks": len(tracks),
+            "known_tracks": len(profile.known_track_ids),
+            "artists": len(profile.artist_affinity),
+            "genres": len(profile.genre_affinity),
+        }
+
+    @app.post(
+        "/v1/sessions/{session_id}/instructions",
+        summary="使用实时指令调整后续节目",
+    )
+    def update_instruction(
+        session_id: str, request: InstructionRequest
+    ) -> dict[str, object]:
+        try:
+            return service.update_instruction(
+                session_id, request.instruction, request.length
+            ).to_dict()
         except KeyError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
 

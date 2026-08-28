@@ -14,6 +14,10 @@ class RadioStateStore(Protocol):
 
     def create_session(self, user: UserProfile, session: SessionState) -> None: ...
 
+    def save_user(self, user: UserProfile) -> None: ...
+
+    def save_session(self, session: SessionState) -> None: ...
+
     def feedback_exists(self, event_id: str) -> bool: ...
 
     def commit_feedback(
@@ -46,6 +50,12 @@ class InMemoryRadioStateStore:
 
     def create_session(self, user: UserProfile, session: SessionState) -> None:
         self.users[user.user_id] = user
+        self.sessions[session.session_id] = session
+
+    def save_user(self, user: UserProfile) -> None:
+        self.users[user.user_id] = user
+
+    def save_session(self, session: SessionState) -> None:
         self.sessions[session.session_id] = session
 
     def feedback_exists(self, event_id: str) -> bool:

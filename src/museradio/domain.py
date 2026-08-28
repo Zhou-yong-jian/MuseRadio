@@ -22,6 +22,8 @@ class Track:
     quality: float = 0.5
     audio_path: str | None = None
     provider: str = "local"
+    album: str | None = None
+    artwork_url: str | None = None
     license: str | None = None
     embedding: Vector | None = field(default=None, repr=False)
     embedding_space: str | None = field(default=None, repr=False)
@@ -50,11 +52,13 @@ class MusicIntent:
     tempo_max: int | None = None
     scene: str | None = None
     avoid: list[str] = field(default_factory=list)
+    exploration: float = 0.2
     retrieval_query: str = ""
 
     def __post_init__(self) -> None:
         self.energy_start = min(1.0, max(0.0, self.energy_start))
         self.energy_end = min(1.0, max(0.0, self.energy_end))
+        self.exploration = min(1.0, max(0.0, self.exploration))
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -87,6 +91,11 @@ class FeedbackEvent:
 class UserProfile:
     user_id: str
     long_term: Vector | None = None
+    artist_affinity: dict[str, float] = field(default_factory=dict)
+    genre_affinity: dict[str, float] = field(default_factory=dict)
+    provider_affinity: dict[str, float] = field(default_factory=dict)
+    known_track_ids: list[str] = field(default_factory=list)
+    exploration_ratio: float = 0.2
 
 
 @dataclass(slots=True)
@@ -97,6 +106,9 @@ class SessionState:
     query_embedding: Vector
     session_profile: Vector | None = None
     played_track_ids: list[str] = field(default_factory=list)
+    context_snapshot: dict[str, Any] | None = None
+    radio_plan: dict[str, Any] | None = None
+    playback_queue: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -107,6 +119,8 @@ class RankedTrack:
     profile_score: float
     session_score: float
     quality_score: float
+    structured_score: float = 0.0
+    novelty_score: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -117,5 +131,7 @@ class RankedTrack:
                 "profile": round(self.profile_score, 6),
                 "session": round(self.session_score, 6),
                 "quality": round(self.quality_score, 6),
+                "structured": round(self.structured_score, 6),
+                "novelty": round(self.novelty_score, 6),
             },
         }

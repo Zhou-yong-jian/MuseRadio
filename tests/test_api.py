@@ -19,6 +19,15 @@ def test_health_and_radio_feedback_contract() -> None:
     assert response.status_code == 200
     result = response.json()
     assert len(result["queue"]) == 4
+    assert result["plan"]["opening_script"]
+    assert result["playback_queue"][0]["kind"] == "speech"
+
+    instruction = client.post(
+        f"/v1/sessions/{result['session_id']}/instructions",
+        json={"instruction": "多放一些我没听过的新歌", "length": 4},
+    )
+    assert instruction.status_code == 200
+    assert instruction.json()["intent"]["exploration"] > 0.5
 
     first_id = result["queue"][0]["track"]["track_id"]
     feedback = client.post(

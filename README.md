@@ -72,9 +72,55 @@ API：
 
 - `POST /v1/radio`：创建电台 Session。
 - `POST /v1/sessions/{session_id}/feedback`：提交反馈并返回重排队列。
+- `POST /v1/sessions/{session_id}/instructions`：用实时指令重做后续节目。
+- `POST /v1/users/{user_id}/providers/netease/import`：从网易云喜欢列表初始化画像。
+- `GET /v1/tracks/{track_id}/audio`：解析并返回本地或在线曲目音频。
+- `GET /v1/speech/{filename}`：返回已生成并缓存的 DJ 串词音频。
 - `GET /health`：健康检查。
 
 两个请求中的 `length` 都表示返回队列包含多少首歌：创建电台时是初始队列长度；提交反馈时是重排后的后续队列长度。默认 8 首，允许 1–50 首。
+
+`POST /v1/radio` 除传统 `queue` 外还会返回 `context`、结构化 `plan` 和混合
+`playback_queue`。混合队列第一项是 DJ 串词，后续为推荐歌曲；未配置 TTS 时前端使用
+浏览器语音作为降级。
+
+## 在线 AI 电台能力
+
+MuseRadio 可以在保留本地 FMA/CLAP 检索的同时接入用户自建、只读的网易云网关：
+
+```powershell
+$env:MUSERADIO_NETEASE_BASE_URL = 'http://127.0.0.1:3000'
+$env:MUSERADIO_NETEASE_COOKIE = 'MUSIC_U=你的登录会话'
+$env:MUSERADIO_NETEASE_LEVEL = 'standard'
+```
+
+适配器使用 `/login/status`、`/likelist`、`/song/detail`、`/cloudsearch`、
+`/personal_fm` 和 `/song/url/v1` 形态的网关接口。MuseRadio 不实现平台签名、解锁或
+批量下载；网关只能返回账号有权播放的内容。在线歌曲通过网易云召回后，由 MuseRadio
+结合结构化口味、Session 反馈和新颖度重新排序，临时播放地址在播放前解析。
+
+可选的天气与 Claude 节目策划：
+
+```powershell
+$env:MUSERADIO_LATITUDE = '31.2304'
+$env:MUSERADIO_LONGITUDE = '121.4737'
+$env:MUSERADIO_LOCATION = '上海'
+$env:MUSERADIO_ANTHROPIC_API_KEY = '你的 API Key'
+$env:MUSERADIO_ANTHROPIC_MODEL = '账号可用的模型 ID'
+```
+
+未设置 Claude 时使用确定性的本地节目计划；天气通过 Open-Meteo 获取且失败时自动降级。
+Claude 只生成开场串词和音乐分段计划，不直接指定歌曲或控制播放地址。
+
+自定义 DJ 音色通过独立语音网关接入：
+
+```powershell
+$env:MUSERADIO_TTS_ENDPOINT = 'http://127.0.0.1:9880/v1/synthesize'
+$env:MUSERADIO_TTS_VOICE_ID = 'authorized-dj-voice'
+```
+
+语音网关接收 `{"text": "...", "voice_id": "..."}`，返回音频字节或
+`{"audio_url": "..."}`。只应使用自己拥有或获得明确授权的训练数据和音色。
 
 ## 使用真实 CLAP
 
@@ -227,8 +273,10 @@ ruff check .
 ```
 
 当前已经完成 V0、V1 的 7,989 首真实 CLAP/Qdrant 工程闭环，以及 V2 的 Web 播放器、
-用户/Session/反馈持久化端口、SQLAlchemy 实现和 Alembic 迁移。下一步是用真实 PostgreSQL
-做一次部署验证，再补充人工相关性评测；不应先做 AI DJ 或复杂播放器。
+用户/Session/反馈持久化端口、SQLAlchemy 实现和 Alembic 迁移。在此基础上已经加入在线
+Provider、网易云喜欢列表冷启动、探索式推荐、时段/天气上下文、Claude 结构化节目计划、
+DJ 串词混合队列、可替换 TTS、自定义音色边界、实时节目指令和可点击队列。真实网易云、
+Claude 与声音模型的最终联调需要配置各自账号或服务凭证；推荐质量仍需补充人工相关性评测。
 
 ## FMA-small 数据导入
 

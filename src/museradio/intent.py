@@ -108,6 +108,15 @@ class RuleBasedIntentParser(IntentParser):
         if avoid:
             retrieval_query += " avoid " + " ".join(avoid)
 
+        exploration = 0.2
+        if any(
+            term in lowered
+            for term in ("没听过", "陌生", "发现新", "新歌", "unheard", "discover")
+        ):
+            exploration = 0.8
+        elif any(term in lowered for term in ("熟悉", "收藏", "常听", "familiar", "favorites")):
+            exploration = 0.05
+
         return MusicIntent(
             original_query=query,
             moods=moods,
@@ -119,5 +128,6 @@ class RuleBasedIntentParser(IntentParser):
             tempo_max=tempo_max,
             scene=scenes[0] if scenes else None,
             avoid=avoid,
+            exploration=exploration,
             retrieval_query=retrieval_query,
         )

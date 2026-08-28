@@ -38,6 +38,10 @@ class IntentTests(unittest.TestCase):
         self.assertIn("folk", intent.genres)
         self.assertIn("guitar", intent.instruments)
 
+    def test_parses_discovery_request(self) -> None:
+        intent = RuleBasedIntentParser().parse("多放一些我没听过的新歌")
+        self.assertGreater(intent.exploration, 0.5)
+
 
 class RadioTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -81,6 +85,15 @@ class RadioTests(unittest.TestCase):
         self.assertIsNotNone(profile)
         similarity = sum(a * b for a, b in zip(profile or [], first.embedding or []))
         self.assertLess(similarity, 0)
+
+    def test_library_import_warms_structured_profile(self) -> None:
+        track = self.service.provider.get_track("t01")
+        assert track is not None
+
+        profile = self.service.import_liked_tracks("imported-user", [track])
+
+        self.assertIn(track.track_id, profile.known_track_ids)
+        self.assertGreater(profile.artist_affinity[track.artist.lower()], 0)
 
 
 class EvaluationTests(unittest.TestCase):

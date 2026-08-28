@@ -24,6 +24,11 @@ class UserRecord(Base):
 
     user_id: Mapped[str] = mapped_column(String(255), primary_key=True)
     long_term: Mapped[list[float] | None] = mapped_column(JSON, nullable=True)
+    artist_affinity: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    genre_affinity: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    provider_affinity: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    known_track_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    exploration_ratio: Mapped[float] = mapped_column(Float, default=0.2)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
@@ -41,6 +46,9 @@ class RadioSessionRecord(Base):
     query_embedding: Mapped[list[float]] = mapped_column(JSON)
     session_profile: Mapped[list[float] | None] = mapped_column(JSON, nullable=True)
     played_track_ids: Mapped[list[str]] = mapped_column(JSON)
+    context_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    radio_plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    playback_queue: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
@@ -85,6 +93,11 @@ class SqlAlchemyRadioStateStore:
             return UserProfile(
                 user_id=record.user_id,
                 long_term=list(record.long_term) if record.long_term is not None else None,
+                artist_affinity=dict(record.artist_affinity or {}),
+                genre_affinity=dict(record.genre_affinity or {}),
+                provider_affinity=dict(record.provider_affinity or {}),
+                known_track_ids=list(record.known_track_ids or []),
+                exploration_ratio=record.exploration_ratio,
             )
 
     def load_session(self, session_id: str) -> SessionState | None:
@@ -97,6 +110,14 @@ class SqlAlchemyRadioStateStore:
     def create_session(self, user: UserProfile, session: SessionState) -> None:
         with self._sessions.begin() as database:
             self._save_user(database, user)
+            self._save_session(database, session)
+
+    def save_user(self, user: UserProfile) -> None:
+        with self._sessions.begin() as database:
+            self._save_user(database, user)
+
+    def save_session(self, session: SessionState) -> None:
+        with self._sessions.begin() as database:
             self._save_session(database, session)
 
     def feedback_exists(self, event_id: str) -> bool:
@@ -145,9 +166,24 @@ class SqlAlchemyRadioStateStore:
     def _save_user(database: Session, user: UserProfile) -> None:
         record = database.get(UserRecord, user.user_id)
         if record is None:
-            database.add(UserRecord(user_id=user.user_id, long_term=user.long_term))
+            database.add(
+                UserRecord(
+                    user_id=user.user_id,
+                    long_term=user.long_term,
+                    artist_affinity=user.artist_affinity,
+                    genre_affinity=user.genre_affinity,
+                    provider_affinity=user.provider_affinity,
+                    known_track_ids=user.known_track_ids,
+                    exploration_ratio=user.exploration_ratio,
+                )
+            )
             return
         record.long_term = user.long_term
+        record.artist_affinity = user.artist_affinity
+        record.genre_affinity = user.genre_affinity
+        record.provider_affinity = user.provider_affinity
+        record.known_track_ids = user.known_track_ids
+        record.exploration_ratio = user.exploration_ratio
         record.updated_at = _utcnow()
 
     @staticmethod
@@ -162,6 +198,9 @@ class SqlAlchemyRadioStateStore:
                     query_embedding=session.query_embedding,
                     session_profile=session.session_profile,
                     played_track_ids=session.played_track_ids,
+                    context_snapshot=session.context_snapshot,
+                    radio_plan=session.radio_plan,
+                    playback_queue=session.playback_queue,
                 )
             )
             return
@@ -169,6 +208,9 @@ class SqlAlchemyRadioStateStore:
         record.query_embedding = session.query_embedding
         record.session_profile = session.session_profile
         record.played_track_ids = session.played_track_ids
+        record.context_snapshot = session.context_snapshot
+        record.radio_plan = session.radio_plan
+        record.playback_queue = session.playback_queue
         record.updated_at = _utcnow()
 
     @staticmethod
@@ -182,4 +224,9 @@ class SqlAlchemyRadioStateStore:
                 list(record.session_profile) if record.session_profile is not None else None
             ),
             played_track_ids=list(record.played_track_ids),
+            context_snapshot=(
+                dict(record.context_snapshot) if record.context_snapshot is not None else None
+            ),
+            radio_plan=dict(record.radio_plan) if record.radio_plan is not None else None,
+            playback_queue=list(record.playback_queue or []),
         )
