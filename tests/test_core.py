@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from museradio.domain import FeedbackEvent, FeedbackKind
+from museradio.domain import FeedbackEvent, FeedbackKind, MusicIntent, Track, UserProfile
 from museradio.evaluation import (
     hit_rate_at_k,
     ndcg_at_k,
@@ -13,6 +13,7 @@ from museradio.evaluation import (
 )
 from museradio.intent import RuleBasedIntentParser
 from museradio.provider import LocalMusicProvider
+from museradio.recommendation import PersonalizedRanker
 from museradio.service import MuseRadioService
 from museradio.vector import HashingTextEncoder
 
@@ -103,6 +104,31 @@ class RadioTests(unittest.TestCase):
 
         self.assertIn(track.track_id, profile.known_track_ids)
         self.assertNotIn(track.artist.lower(), profile.artist_affinity)
+
+    def test_exploration_boosts_an_unknown_track(self) -> None:
+        known = Track("known", "Known", "Artist", 180, quality=0.5)
+        unknown = Track("unknown", "Unknown", "Artist", 180, quality=0.5)
+        user = UserProfile("explorer", known_track_ids=[known.track_id])
+        ranker = PersonalizedRanker()
+
+        low = ranker.rank(
+            [(known, 0.5), (unknown, 0.5)],
+            user,
+            None,
+            MusicIntent("熟悉的歌", exploration=0.0),
+        )
+        high = ranker.rank(
+            [(known, 0.5), (unknown, 0.5)],
+            user,
+            None,
+            MusicIntent("多放没听过的歌", exploration=1.0),
+        )
+
+        self.assertEqual(low[0].track.track_id, "unknown")
+        self.assertEqual(high[0].track.track_id, "unknown")
+        low_gap = low[0].score - low[1].score
+        high_gap = high[0].score - high[1].score
+        self.assertGreater(high_gap, low_gap)
 
 
 class EvaluationTests(unittest.TestCase):

@@ -21,6 +21,18 @@ type RankedTrack = {
   score_components: { semantic: number };
 };
 
+type SpeechItem = {
+  text: string;
+  uri: string | null;
+  remote: boolean;
+};
+
+type PlaybackQueueItem = {
+  kind: "speech" | "track";
+  track?: RankedTrack | null;
+  speech?: SpeechItem | null;
+};
+
 type MusicIntent = {
   moods: string[];
   genres: string[];
@@ -43,10 +55,7 @@ type RadioResponse = {
     segments: Array<{ title: string; music_prompt: string; duration_minutes: number }>;
   } | null;
   queue: RankedTrack[];
-  playback_queue: Array<{
-    kind: "speech" | "track";
-    speech?: { text: string; uri: string | null; remote: boolean } | null;
-  }>;
+  playback_queue: PlaybackQueueItem[];
 };
 
 type ProviderStatus = {
@@ -78,6 +87,10 @@ function hueFor(trackId: string): number {
 
 export default function Home() {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const djAudioRef = useRef<HTMLAudioElement | null>(null);
+  const djPlaybackToken = useRef(0);
+  const transitionSpeechRef = useRef<Map<number, SpeechItem>>(new Map());
+  const programTrackPosition = useRef(0);
   const resumeAfterFeedback = useRef(false);
   const pendingFeedback = useRef<{ key: string; eventId: string } | null>(null);
   const [query, setQuery] = useState(
@@ -98,6 +111,7 @@ export default function Home() {
   const [plan, setPlan] = useState<RadioResponse["plan"]>(null);
   const [queue, setQueue] = useState<RankedTrack[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isDjSpeaking, setIsDjSpeaking] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -130,6 +144,12 @@ export default function Home() {
       .catch(() => setProviderStatus(null));
   }, []);
 
+  useEffect(() => () => {
+    djPlaybackToken.current += 1;
+    djAudioRef.current?.pause();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }, []);
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !currentTrackId) return;
@@ -148,24 +168,85 @@ export default function Home() {
     setQueue(nextQueue);
   }
 
-  async function playDjIntro(result: RadioResponse) {
-    const speech = result.playback_queue.find((item) => item.kind === "speech")?.speech;
-    if (!speech?.text) return;
-    if (speech.uri) {
-      const source = speech.uri.startsWith("http") ? speech.uri : `${apiBase()}${speech.uri}`;
-      try {
-        await new Audio(source).play();
-        return;
-      } catch {
-        // Fall through to the browser voice when custom TTS cannot autoplay.
+  function stopDjSpeech() {
+    djPlaybackToken.current += 1;
+    djAudioRef.current?.pause();
+    djAudioRef.current = null;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setIsDjSpeaking(false);
+  }
+
+  async function startMusicAfterDj(token: number) {
+    if (token !== djPlaybackToken.current) return;
+    setIsDjSpeaking(false);
+    const audio = audioRef.current;
+    if (!audio) return;
+    try {
+      audio.load();
+      await audio.play();
+      setIsPlaying(true);
+    } catch {
+      setIsPlaying(false);
+      setError("DJ 串词已结束，请点击播放按钮开始音乐。");
+    }
+  }
+
+  function configureProgramQueue(items: PlaybackQueueItem[]): SpeechItem | null {
+    const transitions = new Map<number, SpeechItem>();
+    let trackPosition = 0;
+    let opening: SpeechItem | null = null;
+    for (const item of items) {
+      if (item.kind === "track") {
+        trackPosition += 1;
+      } else if (item.speech?.text) {
+        if (trackPosition === 0 && opening === null) opening = item.speech;
+        else transitions.set(trackPosition, item.speech);
       }
     }
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+    transitionSpeechRef.current = transitions;
+    programTrackPosition.current = 0;
+    return opening;
+  }
+
+  async function playDjSpeech(speech: SpeechItem | null) {
+    stopDjSpeech();
+    const token = djPlaybackToken.current;
+    if (!speech?.text) {
+      await startMusicAfterDj(token);
+      return;
+    }
+    setIsDjSpeaking(true);
+
+    let fallbackStarted = false;
+    const speakInBrowser = () => {
+      if (fallbackStarted) return;
+      fallbackStarted = true;
+      if (!("speechSynthesis" in window) || token !== djPlaybackToken.current) {
+        void startMusicAfterDj(token);
+        return;
+      }
       const utterance = new SpeechSynthesisUtterance(speech.text);
       utterance.lang = "zh-CN";
+      utterance.onend = () => void startMusicAfterDj(token);
+      utterance.onerror = () => void startMusicAfterDj(token);
       window.speechSynthesis.speak(utterance);
+    };
+
+    if (speech.uri) {
+      const source = speech.uri.startsWith("http") ? speech.uri : `${apiBase()}${speech.uri}`;
+      const djAudio = new Audio(source);
+      djAudioRef.current = djAudio;
+      djAudio.onended = () => void startMusicAfterDj(token);
+      djAudio.onerror = speakInBrowser;
+      try {
+        await djAudio.play();
+        return;
+      } catch {
+        speakInBrowser();
+        return;
+      }
     }
+    speakInBrowser();
   }
 
   async function requestRadio(event?: FormEvent) {
@@ -187,8 +268,9 @@ export default function Home() {
       setContext(result.context);
       setPlan(result.plan);
       setLikedTrackIds(new Set());
+      const opening = configureProgramQueue(result.playback_queue);
       installQueue(result.queue, false);
-      void playDjIntro(result);
+      void playDjSpeech(opening);
       setIsConnected(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "无法连接 MuseRadio API");
@@ -214,6 +296,7 @@ export default function Home() {
       setIntent(result.intent);
       setContext(result.context);
       setPlan(result.plan);
+      configureProgramQueue(result.playback_queue);
       installQueue(result.queue, isPlaying);
       setInstruction("");
     } catch (reason) {
@@ -300,7 +383,10 @@ export default function Home() {
           return [feedbackTrack, ...rerankedTail];
         });
       } else {
-        installQueue(result.queue, keepPlaying);
+        programTrackPosition.current += 1;
+        const transition = transitionSpeechRef.current.get(programTrackPosition.current) ?? null;
+        installQueue(result.queue, keepPlaying && transition === null);
+        if (keepPlaying && transition) void playDjSpeech(transition);
       }
     } catch (reason) {
       resumeAfterFeedback.current = false;
@@ -313,6 +399,9 @@ export default function Home() {
   async function togglePlayback() {
     const audio = audioRef.current;
     if (!audio || !current) return;
+    if (isDjSpeaking) {
+      stopDjSpeech();
+    }
     if (audio.paused) {
       try {
         await audio.play();
@@ -471,7 +560,15 @@ export default function Home() {
             <div className="time-row"><span>{formatTime(elapsed)}</span><span>{formatTime(duration || current?.track.duration_seconds || 0)}</span></div>
             <div className="transport">
               <button className="ghost skip" type="button" aria-label="跳过并重排" disabled={!current || isUpdating} onClick={() => void submitFeedback("skip", true)}>×</button>
-              <button className="play" type="button" aria-label={isPlaying ? "暂停" : "播放"} disabled={!current} onClick={() => void togglePlayback()}>{isPlaying ? "Ⅱ" : "▶"}</button>
+              <button
+                className="play"
+                type="button"
+                aria-label={isDjSpeaking ? "跳过串词并播放" : isPlaying ? "暂停" : "播放"}
+                disabled={!current}
+                onClick={() => void togglePlayback()}
+              >
+                {isPlaying ? "Ⅱ" : "▶"}
+              </button>
               <button
                 className="ghost like"
                 type="button"
@@ -482,7 +579,13 @@ export default function Home() {
                 {current && likedTrackIds.has(current.track.track_id) ? "♥" : "♡"}
               </button>
             </div>
-            {current && <p className="semantic-score">semantic match {Math.round(current.score_components.semantic * 100)}%</p>}
+            {current && (
+              <p className="semantic-score">
+                {isDjSpeaking
+                  ? "AI DJ ON AIR · CLICK PLAY TO SKIP DJ"
+                  : `semantic match ${Math.round(current.score_components.semantic * 100)}%`}
+              </p>
+            )}
           </div>
         </article>
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from math import ceil
 from uuid import uuid4
 
 from .domain import RankedTrack
@@ -44,8 +45,28 @@ class ProgramQueueBuilder:
                 speech=opening.to_dict(),
             )
         ]
-        for track in tracks:
-            result.append(
-                PlaybackQueueItem(uuid4().hex, QueueItemKind.TRACK, track=track)
-            )
+        if not plan.segments:
+            return [*result, *self._track_items(tracks)]
+        cursor = 0
+        for index, segment in enumerate(plan.segments):
+            if index > 0 and segment.dj_script:
+                transition = self.speech_provider.synthesize(segment.dj_script, self.voice_id)
+                result.append(
+                    PlaybackQueueItem(
+                        item_id=uuid4().hex,
+                        kind=QueueItemKind.SPEECH,
+                        speech=transition.to_dict(),
+                    )
+                )
+            remaining_segments = len(plan.segments) - index
+            count = ceil((len(tracks) - cursor) / remaining_segments)
+            result.extend(self._track_items(tracks[cursor : cursor + count]))
+            cursor += count
         return result
+
+    @staticmethod
+    def _track_items(tracks: list[RankedTrack]) -> list[PlaybackQueueItem]:
+        return [
+            PlaybackQueueItem(uuid4().hex, QueueItemKind.TRACK, track=track)
+            for track in tracks
+        ]
