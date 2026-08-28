@@ -207,3 +207,16 @@ class NeteaseMusicProvider(MusicProvider):
             details = self._get("/song/detail", ids=",".join(selected[start : start + 200]))
             tracks.extend(self._remember_songs(details.get("songs")))
         return tracks
+
+    def recent_tracks(self, limit: int = 1000) -> list[Track]:
+        """Return the provider-visible play history used only as a familiarity signal."""
+
+        user_id = self.account_user_id()
+        payload = self._get("/user/record", uid=user_id, type=0)
+        rows = payload.get("allData") or payload.get("weekData") or []
+        songs = [
+            row.get("song")
+            for row in rows[:limit]
+            if isinstance(row, dict) and isinstance(row.get("song"), dict)
+        ] if isinstance(rows, list) else []
+        return self._remember_songs(songs)

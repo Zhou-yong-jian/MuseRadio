@@ -82,6 +82,7 @@ def create_app(
 
     class LibraryImportRequest(BaseModel):
         limit: int = Field(default=1000, ge=1, le=10000)
+        history_limit: int = Field(default=1000, ge=0, le=10000)
 
     class InstructionRequest(BaseModel):
         instruction: str = Field(min_length=1, max_length=1000)
@@ -229,6 +230,23 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/v1/providers", summary="查看音乐源连接状态")
+    def provider_status() -> dict[str, object]:
+        netease_status: dict[str, object] = {
+            "configured": netease_provider is not None,
+            "authenticated": False,
+        }
+        if netease_provider is not None:
+            try:
+                netease_provider.account_user_id()
+                netease_status["authenticated"] = True
+            except NeteaseGatewayError as error:
+                netease_status["error"] = str(error)
+        return {
+            "local": {"configured": True},
+            "netease": netease_status,
+        }
+
     @app.get(
         "/v1/tracks/{track_id}/audio",
         summary="播放本地曲目音频",
@@ -302,13 +320,21 @@ def create_app(
         if netease_provider is None:
             raise HTTPException(status_code=503, detail="NetEase provider is not configured")
         try:
-            tracks = netease_provider.liked_tracks(request.limit)
-            profile = service.import_liked_tracks(user_id, tracks)
+            liked_tracks = netease_provider.liked_tracks(request.limit)
+            recent_tracks = (
+                netease_provider.recent_tracks(request.history_limit)
+                if request.history_limit
+                else []
+            )
+            profile = service.import_provider_profile(
+                user_id, liked_tracks, recent_tracks
+            )
         except NeteaseGatewayError as error:
             raise HTTPException(status_code=502, detail=str(error)) from error
         return {
             "provider": "netease",
-            "imported_tracks": len(tracks),
+            "liked_tracks": len(liked_tracks),
+            "history_tracks": len(recent_tracks),
             "known_tracks": len(profile.known_track_ids),
             "artists": len(profile.artist_affinity),
             "genres": len(profile.genre_affinity),

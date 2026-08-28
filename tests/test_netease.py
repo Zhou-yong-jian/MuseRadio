@@ -40,6 +40,10 @@ class StubNeteaseProvider(NeteaseMusicProvider):
             },
             "/login/status": {"code": 200, "data": {"profile": {"userId": 99}}},
             "/likelist": {"code": 200, "ids": [1, 2]},
+            "/user/record": {
+                "code": 200,
+                "allData": [{"song": _song(5, "Previously Heard")}],
+            },
             "/song/detail": {
                 "code": 200,
                 "songs": [_song(1, "Discovery"), _song(2, "Search Result")],
@@ -57,6 +61,7 @@ def test_netease_candidates_playback_and_library_import() -> None:
     candidates = provider.candidates(intent)
     playback = provider.resolve_playback("netease:1")
     liked = provider.liked_tracks()
+    recent = provider.recent_tracks()
 
     assert [item.track.track_id for item in candidates] == [
         "netease:1",
@@ -67,3 +72,4 @@ def test_netease_candidates_playback_and_library_import() -> None:
     assert candidates[0].track.album == "Test Album"
     assert playback is not None and playback.kind is PlaybackKind.REMOTE_URL
     assert [track.track_id for track in liked] == ["netease:1", "netease:2"]
+    assert [track.track_id for track in recent] == ["netease:5"]

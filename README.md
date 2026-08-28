@@ -74,6 +74,7 @@ API：
 - `POST /v1/sessions/{session_id}/feedback`：提交反馈并返回重排队列。
 - `POST /v1/sessions/{session_id}/instructions`：用实时指令重做后续节目。
 - `POST /v1/users/{user_id}/providers/netease/import`：从网易云喜欢列表初始化画像。
+- `GET /v1/providers`：查看本地和网易云音乐源的配置与登录状态。
 - `GET /v1/tracks/{track_id}/audio`：解析并返回本地或在线曲目音频。
 - `GET /v1/speech/{filename}`：返回已生成并缓存的 DJ 串词音频。
 - `GET /health`：健康检查。
@@ -97,7 +98,9 @@ $env:MUSERADIO_NETEASE_LEVEL = 'standard'
 适配器使用 `/login/status`、`/likelist`、`/song/detail`、`/cloudsearch`、
 `/personal_fm` 和 `/song/url/v1` 形态的网关接口。MuseRadio 不实现平台签名、解锁或
 批量下载；网关只能返回账号有权播放的内容。在线歌曲通过网易云召回后，由 MuseRadio
-结合结构化口味、Session 反馈和新颖度重新排序，临时播放地址在播放前解析。
+结合结构化口味、Session 反馈和新颖度重新排序，临时播放地址在播放前解析。同步账号时，
+喜欢列表用于生成正向口味，播放历史只用于标记“听过”，不会被误当成喜欢；前端提供连接
+状态和“同步喜欢与历史”入口。
 
 可选的天气与 Claude 节目策划：
 

@@ -49,6 +49,11 @@ type RadioResponse = {
   }>;
 };
 
+type ProviderStatus = {
+  local: { configured: boolean };
+  netease: { configured: boolean; authenticated: boolean; error?: string };
+};
+
 const quickPrompts = [
   "安静专注的轻电子",
   "放松的原声民谣吉他",
@@ -98,6 +103,9 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
+  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
+  const [isSyncingTaste, setIsSyncingTaste] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [likedTrackIds, setLikedTrackIds] = useState<Set<string>>(() => new Set());
 
@@ -115,6 +123,11 @@ export default function Home() {
     fetch(`${apiBase()}/health`)
       .then((response) => setIsConnected(response.ok))
       .catch(() => setIsConnected(false));
+    fetch(`${apiBase()}/v1/providers`)
+      .then(async (response) => {
+        if (response.ok) setProviderStatus((await response.json()) as ProviderStatus);
+      })
+      .catch(() => setProviderStatus(null));
   }, []);
 
   useEffect(() => {
@@ -210,6 +223,36 @@ export default function Home() {
     }
   }
 
+  async function syncNeteaseTaste() {
+    if (!providerStatus?.netease.authenticated || isSyncingTaste) return;
+    setIsSyncingTaste(true);
+    setSyncMessage(null);
+    setError(null);
+    try {
+      const response = await fetch(
+        `${apiBase()}/v1/users/${encodeURIComponent(userId)}/providers/netease/import`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ limit: 1000, history_limit: 1000 }),
+        },
+      );
+      if (!response.ok) throw new Error(`网易云口味同步失败（${response.status}）`);
+      const result = (await response.json()) as {
+        liked_tracks: number;
+        history_tracks: number;
+        known_tracks: number;
+      };
+      setSyncMessage(
+        `已同步 ${result.liked_tracks} 首喜欢和 ${result.history_tracks} 首播放记录；已知曲目 ${result.known_tracks} 首。`,
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "网易云口味同步失败");
+    } finally {
+      setIsSyncingTaste(false);
+    }
+  }
+
   function selectQueuedTrack(index: number) {
     audioRef.current?.pause();
     setQueue((previous) => {
@@ -298,7 +341,9 @@ export default function Home() {
         </a>
         <div className="status-pill" title={isConnected ? "API 已连接" : "等待 API 连接"}>
           <span className={`status-dot ${isConnected ? "connected" : ""}`} />
-          {isConnected ? "CLAP + Qdrant online" : "API offline"}
+          {isConnected
+            ? providerStatus?.netease.authenticated ? "NETEASE + MUSERADIO ONLINE" : "LOCAL RADIO ONLINE"
+            : "API OFFLINE"}
         </div>
       </header>
 
@@ -325,6 +370,28 @@ export default function Home() {
             </button>
           </div>
         </form>
+        <div className="provider-row" aria-label="音乐源状态">
+          <div>
+            <span className="provider-indicator local">LOCAL</span>
+            <strong>FMA + CLAP</strong>
+          </div>
+          <div>
+            <span className={`provider-indicator ${providerStatus?.netease.authenticated ? "online" : ""}`}>
+              NETEASE
+            </span>
+            <strong>
+              {providerStatus?.netease.authenticated
+                ? "账号已连接"
+                : providerStatus?.netease.configured ? "等待登录" : "尚未配置"}
+            </strong>
+          </div>
+          {providerStatus?.netease.authenticated && (
+            <button type="button" onClick={() => void syncNeteaseTaste()} disabled={isSyncingTaste}>
+              {isSyncingTaste ? "正在同步口味…" : "同步喜欢与历史"}
+            </button>
+          )}
+          {syncMessage && <small>{syncMessage}</small>}
+        </div>
         {error && <p className="error-message" role="alert">{error}</p>}
         {intentTags.length > 0 && (
           <div className="intent-row" aria-label="已解析音乐意图">

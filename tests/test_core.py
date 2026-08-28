@@ -95,6 +95,15 @@ class RadioTests(unittest.TestCase):
         self.assertIn(track.track_id, profile.known_track_ids)
         self.assertGreater(profile.artist_affinity[track.artist.lower()], 0)
 
+    def test_history_import_marks_known_without_creating_positive_affinity(self) -> None:
+        track = self.service.provider.get_track("t01")
+        assert track is not None
+
+        profile = self.service.import_provider_profile("history-user", [], [track])
+
+        self.assertIn(track.track_id, profile.known_track_ids)
+        self.assertNotIn(track.artist.lower(), profile.artist_affinity)
+
 
 class EvaluationTests(unittest.TestCase):
     def test_ranking_metrics(self) -> None:

@@ -45,6 +45,13 @@ h1 { max-width: 850px; margin: 0; font-size: clamp(44px, 7vw, 88px); line-height
 .quick-tags button:hover { color: var(--ink); border-color: rgba(255, 255, 255, .28); }
 .generate { flex: 0 0 auto; border: 0; border-radius: 99px; padding: 13px 19px; color: #0b0a0d; background: var(--acid); font-weight: 760; box-shadow: 0 10px 35px rgba(201, 255, 87, .12); }
 .generate span { margin-left: 12px; }
+.provider-row { display: flex; align-items: center; gap: 18px; min-height: 30px; margin-top: 13px; padding: 0 4px; color: var(--muted); font-size: 11px; }
+.provider-row > div { display: flex; align-items: center; gap: 8px; }
+.provider-row strong { color: #aaa7a0; font-weight: 550; }
+.provider-indicator { padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; color: #77737e; font: 700 9px ui-monospace, monospace; letter-spacing: .08em; }
+.provider-indicator.local, .provider-indicator.online { border-color: rgba(201, 255, 87, .3); color: var(--acid); }
+.provider-row button { margin-left: auto; padding: 7px 10px; border: 1px solid rgba(201, 255, 87, .28); border-radius: 8px; color: var(--acid); background: rgba(201, 255, 87, .05); font-size: 10px; }
+.provider-row small { color: #8eaa61; }
 .error-message { margin: 14px 4px 0; color: #ff9a8d; font-size: 13px; }
 .intent-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; color: var(--muted); font: 11px ui-monospace, Consolas, monospace; }
 .intent-row > span { color: var(--acid); margin-right: 4px; text-transform: uppercase; }
@@ -114,6 +121,8 @@ audio { display: none; }
   h1 { font-size: 48px; }
   .prompt-card textarea { font-size: 17px; }
   .prompt-actions { align-items: stretch; flex-direction: column; }
+  .provider-row { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .provider-row button { margin-left: 0; }
   .generate { width: 100%; }
   .intent-row small { width: 100%; margin: 4px 0 0; }
   .live-instruction { align-items: stretch; flex-direction: column; }

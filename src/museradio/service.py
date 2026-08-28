@@ -135,9 +135,20 @@ class MuseRadioService:
         return self.planner.plan(ranked, session.intent, length)
 
     def import_liked_tracks(self, user_id: str, tracks: list[Track]) -> UserProfile:
+        return self.import_provider_profile(user_id, tracks, [])
+
+    def import_provider_profile(
+        self,
+        user_id: str,
+        liked_tracks: list[Track],
+        known_tracks: list[Track],
+    ) -> UserProfile:
         user = self.state_store.load_user(user_id) or UserProfile(user_id=user_id)
-        for track in tracks:
+        for track in liked_tracks:
             self.feedback_updater.import_liked_track(track, user)
+        known_ids = set(user.known_track_ids)
+        known_ids.update(track.track_id for track in known_tracks)
+        user.known_track_ids = sorted(known_ids)
         self.state_store.save_user(user)
         return user
 

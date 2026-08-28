@@ -12,6 +12,9 @@ client = TestClient(app)
 
 def test_health_and_radio_feedback_contract() -> None:
     assert client.get("/health").json() == {"status": "ok"}
+    providers = client.get("/v1/providers").json()
+    assert providers["local"]["configured"] is True
+    assert providers["netease"]["configured"] is False
     response = client.post(
         "/v1/radio",
         json={"user_id": "api-user", "query": "安静的钢琴电子音乐，慢慢有精神", "length": 4},
